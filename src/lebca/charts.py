@@ -60,13 +60,15 @@ def _plot_latency_vs_human(results: list[BenchmarkResult], out_path: Path) -> Pa
         badge = f"  {r.seq_p50_ms:.1f} ms ({r.vs_human_click_ratio:.1f}x vs clique humano)"
         ax.text(max(r.seq_p95_ms, r.seq_p50_ms), idx, badge, va="center", fontsize=8.5)
 
+    max_bar = max([max(r.seq_p95_ms, r.seq_p50_ms) for r in sorted_res] + [1000.0])
+    ax.set_xlim(0, max_bar * 1.45)
     ax.set_yticks(y)
     ax.set_yticklabels(labels, fontsize=8.5)
     ax.invert_yaxis()
     ax.set_xlabel("Latência Sequencial B=1 (ms) — menor é melhor")
     ax.set_title("LEBCA Benchmark: Latência System 1 vs Referenciais Humanos")
     ax.grid(axis="x", linestyle=":", alpha=0.5)
-    ax.legend(loc="lower right", fontsize=8)
+    ax.legend(loc="upper right", fontsize=8)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -109,20 +111,33 @@ def _plot_batching_curves(results: list[BenchmarkResult], out_path: Path) -> Pat
 
 
 def _plot_memory_vs_speed(results: list[BenchmarkResult], out_path: Path) -> Path:
-    fig, ax = plt.subplots(figsize=(9.5, 5.5))
+    fig, ax = plt.subplots(figsize=(10.5, 5.8))
 
-    for r in results:
+    mems: list[float] = []
+    speeds: list[float] = []
+    for idx, r in enumerate(results):
         mem = r.peak_vram_mb if (r.device == "gpu" and r.peak_vram_mb > 0) else r.peak_ram_mb
+        mems.append(mem)
+        speeds.append(r.max_decisions_per_sec)
         color = "#9333ea" if r.vision else "#0284c7"
         marker = "^" if r.device == "gpu" else "o"
         ax.scatter(mem, r.max_decisions_per_sec, c=color, marker=marker, s=110, edgecolors="black", alpha=0.85)
+        y_off = 8 if idx % 2 == 0 else -14
+        x_off = -10 if mem > (max(mems) * 0.85 if mems else 0) else 8
+        ha = "right" if x_off < 0 else "left"
         ax.annotate(
             f"{r.model_name} ({r.precision} {r.device.upper()})",
             (mem, r.max_decisions_per_sec),
             textcoords="offset points",
-            xytext=(6, 5),
+            xytext=(x_off, y_off),
+            ha=ha,
             fontsize=8,
         )
+
+    if mems:
+        ax.set_xlim(min(mems) * 0.85, max(mems) * 1.18)
+    if speeds:
+        ax.set_ylim(min(0.0, min(speeds)), max(speeds) * 1.18 + 0.05)
 
     ax.set_xlabel("Pico de Memória RAM/VRAM (MB) — menor é mais leve")
     ax.set_ylabel("Velocidade Máxima (decisões/s) — maior é melhor")
