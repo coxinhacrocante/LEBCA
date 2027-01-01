@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lebca"
-version = "0.4.0"
+version = "0.5.0"
 description = "LEBCA - Local Execution & Browser/Computer Agent (System 1 + System 2)"
 readme = "README.md"
 requires-python = ">=3.11"

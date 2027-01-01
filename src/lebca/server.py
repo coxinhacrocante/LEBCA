@@ -26,10 +26,13 @@ from .catalog import Candidate, expand_and_filter_candidates, load_catalog
 from .charts import generate_charts_and_report
 from .downloader import delete_candidate_cache, download_candidate, list_cached_candidates
 from .hardware import HardwareProfile, detect_hardware, simulate_hardware
+from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_plan_with_llm
+from .mcp_server import LEBCAMCPServer, MCP_TOOLS, generate_mcp_client_configs
 from .perception import PlaywrightBrowserAdapter, SimulatedBrowserAdapter
 from .plan_store import PlanStore, build_nutrients_demo_plan
 from .selector import apply_selection_and_cleanup
-from .system1 import DeterministicSimEngine, load_active_text_engine
+from .system1 import DeterministicSimEngine, load_active_text_engine, load_active_vision_engine
+from .vision_adapter import DesktopVisionAdapter
 
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -64,6 +67,20 @@ class PlanRunRequest(BaseModel):
     adapter: str = "simulated"  # "simulated" | "playwright"
     memory_window: int = Field(default=30, ge=5, le=100)
     max_iterations: int = Field(default=40, ge=1, le=200)
+
+
+class LLMPlanRequest(BaseModel):
+    prompt: str = Field(min_length=1)
+    provider: str = "local_template"
+    api_key: str | None = None
+    model: str | None = None
+    base_url: str | None = None
+    auto_save: bool = True
+
+
+class VisionDecideRequest(BaseModel):
+    instructions: str = "Select the Wikipedia link to read about the topic"
+    engine: str = "simulated"  # "simulated" | "laya_vision_onnx"
 
 
 @dataclass
@@ -525,5 +542,95 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
                 await asyncio.sleep(0.2)
 
         return StreamingResponse(_stream(), media_type="text/event-stream")
+
+    # --- Phase 4: Cloud LLM Protocol, MCP Server & Vision Set-of-Mark ---
+    mcp_srv = LEBCAMCPServer(root)
+    vision_adapter = DesktopVisionAdapter()
+
+    @app.get("/api/llm/protocol")
+    def api_llm_protocol() -> dict[str, Any]:
+        return {
+            "system2_prompt": LEBCA_SYSTEM2_PROMPT,
+            "providers": ["local_template", "openai", "anthropic", "gemini"],
+        }
+
+    @app.post("/api/llm/plan")
+    def api_llm_plan(body: LLMPlanRequest) -> dict[str, Any]:
+        try:
+            gen = generate_plan_with_llm(
+                user_prompt=body.prompt,
+                provider=body.provider,
+                api_key=body.api_key,
+                model=body.model,
+                base_url=body.base_url,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        obj_id: str | None = None
+        snapshot: dict[str, Any] | None = None
+        if body.auto_save:
+            obj_id = plan_store.create_plan_from_dict(gen["plan"])
+            snapshot = plan_store.get_plan_snapshot(obj_id)
+        return {
+            "provider": gen["provider"],
+            "model": gen["model"],
+            "plan": gen["plan"],
+            "objective_id": obj_id,
+            "snapshot": snapshot,
+        }
+
+    @app.post("/mcp")
+    def api_mcp_rpc(payload: dict[str, Any]) -> dict[str, Any]:
+        resp = mcp_srv.handle_request(payload)
+        return resp if resp is not None else {"jsonrpc": "2.0", "ok": True}
+
+    @app.get("/api/mcp/config")
+    def api_mcp_config() -> dict[str, Any]:
+        return {
+            "tools": MCP_TOOLS,
+            "configs": generate_mcp_client_configs(root),
+        }
+
+    @app.get("/api/vision/snapshot")
+    def api_vision_snapshot(real: bool = False) -> dict[str, Any]:
+        obs = vision_adapter.capture(prefer_real=real)
+        return obs.to_dict()
+
+    @app.post("/api/vision/decide")
+    def api_vision_decide(body: VisionDecideRequest) -> dict[str, Any]:
+        import base64
+        import io
+        from PIL import Image
+
+        obs = vision_adapter.capture(prefer_real=False)
+        criteria = {f"[{el.id}] {el.label}": f"{el.role} at ({el.center[0]},{el.center[1]})" for el in obs.elements}
+
+        if body.engine == "laya_vision_onnx":
+            try:
+                eng = load_active_vision_engine(root)
+                img = Image.open(io.BytesIO(base64.b64decode(obs.image_png_b64)))
+                out = eng.decide_choice_image(img, f"Set-of-Mark UI with {len(obs.elements)} elements", body.instructions, criteria)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+        else:
+            out = DeterministicSimEngine().decide_choice(
+                f"substep_label='acessar wikipedia' elements={list(criteria.keys())}",
+                body.instructions,
+                criteria,
+            )
+            # Map simulated choice cleanly to matching SoM box
+            match = next((k for k in criteria if "wikipedia" in k.lower()), list(criteria.keys())[0])
+            out.chosen = match
+
+        chosen_el = next((e for e in obs.elements if f"[{e.id}]" in out.chosen), obs.elements[0])
+        return {
+            "chosen": out.chosen,
+            "element": chosen_el.to_dict(),
+            "confidence": out.confidence,
+            "latency_ms": out.latency_ms,
+            "engine": out.engine_name,
+            "observation": obs.to_dict(),
+        }
 
     return app

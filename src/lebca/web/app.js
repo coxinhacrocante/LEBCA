@@ -30,7 +30,8 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     if (tabName === "models") loadModelsAndCache();
     if (tabName === "benchmark" && !state.currentReportData) loadReports();
-    if (tabName === "agent") loadPlans();
+    if (tabName === "agent") { loadPlans(); loadVisionSnapshot(); }
+    if (tabName === "mcp") loadMcpTab();
   }
 
   function toggleTheme() {
@@ -426,10 +427,27 @@
       }
     });
 
+    // Phase 4: System 2 LLM Composer, Vision SoM & MCP Tab
+    document.getElementById("generateLlmPlanBtn").addEventListener("click", async () => {
+      const prompt = document.getElementById("llmPromptInput").value.trim();
+      if (!prompt) return;
+      const provider = document.getElementById("llmProviderSelect").value;
+      const apiKey = document.getElementById("llmApiKeyInput").value.trim() || null;
+      const res = await api("/api/llm/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, provider, api_key: apiKey, auto_save: true }),
+      });
+      await loadPlans(res.objective_id);
+    });
+    document.getElementById("refreshVisionBtn").addEventListener("click", loadVisionSnapshot);
+    document.getElementById("decideVisionBtn").addEventListener("click", decideVision);
+    document.getElementById("runMcpToolBtn").addEventListener("click", runMcpToolTest);
+
     window.addEventListener("keydown", (e) => {
-      if (e.ctrlKey && e.key >= "1" && e.key <= "4") {
+      if (e.ctrlKey && e.key >= "1" && e.key <= "5") {
         e.preventDefault();
-        switchTab(["hardware", "benchmark", "models", "agent"][parseInt(e.key, 10) - 1]);
+        switchTab(["hardware", "benchmark", "models", "agent", "mcp"][parseInt(e.key, 10) - 1]);
       } else if (e.ctrlKey && e.key.toLowerCase() === "t") {
         e.preventDefault();
         toggleTheme();
@@ -522,6 +540,49 @@
         await loadPlans(state.currentObjectiveId);
       }
     };
+  }
+
+  async function loadVisionSnapshot() {
+    const obs = await api("/api/vision/snapshot");
+    document.getElementById("visionSomImg").src = `data:image/png;base64,${obs.image_png_b64}`;
+    document.getElementById("visionDecisionMeta").textContent = `${obs.source} (${obs.width}x${obs.height}) • ${obs.elements.length} caixas Set-of-Mark`;
+  }
+
+  async function decideVision() {
+    const res = await api("/api/vision/decide", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ engine: "simulated" }),
+    });
+    document.getElementById("visionSomImg").src = `data:image/png;base64,${res.observation.image_png_b64}`;
+    document.getElementById("visionDecisionMeta").textContent =
+      `Escolhido: ${res.chosen} -> clique (${res.element.cx}, ${res.element.cy}) | conf=${(res.confidence * 100).toFixed(0)}% | ${res.latency_ms}ms`;
+  }
+
+  async function loadMcpTab() {
+    const [cfg, proto] = await Promise.all([api("/api/mcp/config"), api("/api/llm/protocol")]);
+    document.getElementById("mcpClaudeConfig").textContent = JSON.stringify(cfg.configs.claude_desktop_stdio, null, 2);
+    document.getElementById("mcpGeminiConfig").textContent = JSON.stringify(
+      { gemini_cli_stdio: cfg.configs.gemini_cli_stdio, http_endpoint: cfg.configs.http_jsonrpc_endpoint },
+      null,
+      2
+    );
+    document.getElementById("mcpProtocolPrompt").textContent = proto.system2_prompt;
+    const sel = document.getElementById("mcpToolSelect");
+    if (!sel.options.length) {
+      sel.innerHTML = (cfg.tools || []).map((t) => `<option value="${t.name}">${t.name}</option>`).join("");
+    }
+  }
+
+  async function runMcpToolTest() {
+    const name = document.getElementById("mcpToolSelect").value;
+    const args = JSON.parse(document.getElementById("mcpToolArgs").value || "{}");
+    const resp = await api("/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    document.getElementById("mcpToolOutput").textContent = JSON.stringify(resp, null, 2);
   }
 
   async function init() {

@@ -363,6 +363,38 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_mcp(_args: argparse.Namespace) -> int:
+    from .mcp_server import LEBCAMCPServer
+
+    return LEBCAMCPServer(".").serve_stdio()
+
+
+def _cmd_ask(args: argparse.Namespace) -> int:
+    from .agent_loop import AgentRunner
+    from .llm_protocol import generate_plan_with_llm
+    from .perception import SimulatedBrowserAdapter
+    from .plan_store import PlanStore
+    from .system1 import DeterministicSimEngine, load_active_text_engine
+
+    gen = generate_plan_with_llm(
+        args.task,
+        provider=args.provider,
+        api_key=args.api_key,
+        model=args.model,
+        base_url=args.base_url,
+    )
+    store = PlanStore("data/lebca_plans.db")
+    obj_id = store.create_plan_from_dict(gen["plan"])
+    engine = load_active_text_engine(".") if args.engine == "laya_onnx" else DeterministicSimEngine()
+    runner = AgentRunner(store=store, engine=engine, adapter=SimulatedBrowserAdapter(), memory_window=args.memory_window)
+    console.print(f"[bold cyan]Plano {obj_id}[/bold cyan] ({gen['provider']} / {gen['model']}) -> {len(gen['plan']['steps'])} passos")
+    res = runner.run(obj_id)
+    console.print(f"[bold green]Status:[/bold green] {res['status']} em {res['iterations']} iterações")
+    if res["snapshot"].get("final_answer"):
+        console.print(Panel(res["snapshot"]["final_answer"], title="Resposta Consolidada", border_style="green"))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="lebca", description="LEBCA Phase 1+2: Profiler, Downloader, Benchmark e Seleção")
     p.add_argument("--catalog", default="data/models_catalog.json")
@@ -431,6 +463,19 @@ def build_parser() -> argparse.ArgumentParser:
     pplan.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
     pplan.add_argument("--memory-window", type=int, default=30)
     pplan.set_defaults(func=_cmd_plan)
+
+    pmcp = sub.add_parser("mcp", help="Inicia o servidor MCP bidirecional (JSON-RPC 2.0 via stdio)")
+    pmcp.set_defaults(func=_cmd_mcp)
+
+    pask = sub.add_parser("ask", help="Gera plano (System 2) e executa (System 1) em 1 comando")
+    pask.add_argument("task", help="Tarefa em linguagem natural")
+    pask.add_argument("--provider", default="local_template", choices=["local_template", "openai", "anthropic", "gemini"])
+    pask.add_argument("--model", default=None)
+    pask.add_argument("--api-key", default=None)
+    pask.add_argument("--base-url", default=None)
+    pask.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
+    pask.add_argument("--memory-window", type=int, default=30)
+    pask.set_defaults(func=_cmd_ask)
 
     return p
 

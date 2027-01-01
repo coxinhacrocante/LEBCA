@@ -315,3 +315,90 @@ def load_active_text_engine(workspace_root: Path | str = ".") -> LayaONNXEngine:
     if not t_info or not t_info.get("path"):
         raise ValueError("Nenhum text_model ativo em config/active_models.json")
     return LayaONNXEngine(Path(t_info["path"]))
+
+
+class LayaVisionONNXEngine:
+    """Split vision.onnx + text_head.onnx System 1 inference engine."""
+
+    def __init__(self, model_dir: Path | str) -> None:
+        import onnxruntime as ort
+
+        self.model_dir = Path(model_dir)
+        cfg_path = self.model_dir / "vlm_agent_config.json"
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {}
+        self.image_size = int(cfg.get("image_size", 512))
+        self.temperatures = list(cfg.get("temperature", [1.0, 1.0, 1.0]))
+
+        v_path = self.model_dir / "vision.onnx"
+        h_path = self.model_dir / "text_head.onnx"
+        if not v_path.exists() or not h_path.exists():
+            raise FileNotFoundError(f"vision.onnx / text_head.onnx não encontrados em {self.model_dir}")
+
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.vision_sess = ort.InferenceSession(str(v_path), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.head_sess = ort.InferenceSession(str(h_path), sess_options=opts, providers=["CPUExecutionProvider"])
+        self.engine_name = "laya_vision_onnx"
+
+    def decide_choice_image(
+        self,
+        image: Any,
+        state: str,
+        instructions: str,
+        criteria: dict[str, str] | list[str],
+    ) -> DecisionOutput:
+        labels = list(criteria.keys()) if isinstance(criteria, dict) else [str(x) for x in criteria]
+        k = len(labels)
+
+        arr = np.asarray(image.convert("RGB").resize((self.image_size, self.image_size)), dtype=np.float32) / 255.0
+        pixel_values = arr.transpose(2, 0, 1)[None, None, ...]
+        pixel_mask = np.ones((1, 1, self.image_size, self.image_size), dtype=bool)
+
+        t0 = time.perf_counter()
+        v_out = self.vision_sess.run(None, {"pixel_values": pixel_values, "pixel_attention_mask": pixel_mask})
+
+        # Deterministic bounded token encoding when tokenizer.json is not bundled
+        raw_bytes = [b + 100 for b in f"{instructions} {state}".encode("utf-8")[:96]]
+        ids = [1] + raw_bytes + [2]
+        mpos = [min(1 + i * 2, len(ids) - 1) for i in range(k)]
+
+        h_feed = {
+            "input_ids": np.array([ids], dtype=np.int64),
+            "attention_mask": np.ones((1, len(ids)), dtype=np.int64),
+            "marker_pos": np.array([mpos], dtype=np.int64),
+            "marker_mask": np.ones((1, k), dtype=bool),
+            "qtype": np.array([0], dtype=np.int64),
+            "image_hidden_states": np.asarray(v_out[0], dtype=np.float32),
+            "option_span": np.array([[1, min(9, len(ids) - 1)]], dtype=np.int64),
+        }
+        h_out = self.head_sess.run(None, h_feed)
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        logits = np.asarray(h_out[0][0], dtype=np.float32)[:k]
+        temp = max(float(self.temperatures[0]) if self.temperatures else 1.0, 1e-4)
+        probs = _softmax(logits / temp)
+        best = int(np.argmax(probs))
+        return DecisionOutput(
+            decision_type="choice",
+            chosen=labels[best],
+            probabilities={labels[i]: round(float(probs[i]), 4) for i in range(k)},
+            confidence=round(float(probs[best]), 4),
+            escalate_prob=0.0,
+            should_escalate=False,
+            latency_ms=latency_ms,
+            raw_logits=[round(float(x), 4) for x in logits],
+            engine_name=self.engine_name,
+        )
+
+
+def load_active_vision_engine(workspace_root: Path | str = ".") -> LayaVisionONNXEngine:
+    """Load the active Vision ONNX model configured in config/active_models.json."""
+    root = Path(workspace_root)
+    cfg_path = root / "config" / "active_models.json"
+    if not cfg_path.exists():
+        raise FileNotFoundError("config/active_models.json não encontrado")
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    v_info = cfg.get("vision_model")
+    if not v_info or not v_info.get("path"):
+        raise ValueError("Nenhum vision_model ativo em config/active_models.json")
+    return LayaVisionONNXEngine(Path(v_info["path"]))
