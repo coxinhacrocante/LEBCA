@@ -10,6 +10,7 @@
     currentReportData: null,
     cacheEntries: [],
     currentObjectiveId: null,
+    browserCaps: null,
   };
 
   async function api(url, opts = {}) {
@@ -30,7 +31,7 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     if (tabName === "models") loadModelsAndCache();
     if (tabName === "benchmark" && !state.currentReportData) loadReports();
-    if (tabName === "agent") { loadPlans(); loadVisionSnapshot(); }
+    if (tabName === "agent") { loadPlans(); loadVisionSnapshot(); loadBrowserCapabilities(); }
     if (tabName === "mcp") loadMcpTab();
   }
 
@@ -412,9 +413,10 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ preset: "live_wikipedia" }),
       });
-      document.getElementById("planAdapterSelect").value = "firefox_visible";
       await loadPlans(created.objective_id);
     });
+    document.getElementById("planNavTechSelect").addEventListener("change", syncNavControls);
+    document.getElementById("planHeadlessToggle").addEventListener("change", syncNavControls);
     document.getElementById("toggleJsonPlanBtn").addEventListener("click", () => {
       document.getElementById("jsonPlanDrawer").classList.toggle("hidden");
     });
@@ -524,6 +526,66 @@
     }
   }
 
+  async function loadBrowserCapabilities() {
+    if (state.browserCaps) {
+      syncNavControls();
+      return;
+    }
+    try {
+      const caps = await api("/api/browser/capabilities");
+      state.browserCaps = caps;
+      const techSel = document.getElementById("planNavTechSelect");
+      const brSel = document.getElementById("planBrowserSelect");
+
+      Array.from(techSel.options).forEach((opt) => {
+        const info = caps.technologies?.[opt.value];
+        if (info) {
+          opt.textContent = info.available ? info.label : `${info.label} (não instalado)`;
+        }
+      });
+      Array.from(brSel.options).forEach((opt) => {
+        const info = caps.browsers?.[opt.value];
+        if (info) {
+          opt.textContent = info.available ? info.label : `${info.label} (não instalado)`;
+        }
+      });
+
+      if (caps.defaults?.nav_tech) techSel.value = caps.defaults.nav_tech;
+      if (caps.defaults?.browser) brSel.value = caps.defaults.browser;
+      document.getElementById("planHeadlessToggle").checked = Boolean(caps.defaults?.headless);
+      syncNavControls();
+    } catch {}
+  }
+
+  function syncNavControls() {
+    const tech = document.getElementById("planNavTechSelect").value;
+    const brSel = document.getElementById("planBrowserSelect");
+    const hdToggle = document.getElementById("planHeadlessToggle");
+    const hdLabel = document.getElementById("planHeadlessLabel");
+
+    if (tech === "http_dom" || tech === "simulated") {
+      brSel.disabled = true;
+      hdToggle.checked = true;
+      hdToggle.disabled = true;
+      hdLabel.textContent = "Headless (fixo)";
+    } else if (tech === "marionette") {
+      brSel.disabled = false;
+      brSel.value = "firefox";
+      Array.from(brSel.options).forEach((opt) => {
+        opt.disabled = opt.value !== "firefox";
+      });
+      hdToggle.disabled = false;
+      hdLabel.textContent = hdToggle.checked ? "Headless (Oculto)" : "Visível na Tela";
+    } else {
+      brSel.disabled = false;
+      Array.from(brSel.options).forEach((opt) => {
+        opt.disabled = false;
+      });
+      hdToggle.disabled = false;
+      hdLabel.textContent = hdToggle.checked ? "Headless (Oculto)" : "Visível na Tela";
+    }
+  }
+
   async function runCurrentPlan() {
     if (!state.currentObjectiveId) {
       const created = await api("/api/plans", {
@@ -534,19 +596,29 @@
       await loadPlans(created.objective_id);
     }
     const engine = document.getElementById("planEngineSelect").value;
-    const adapter = document.getElementById("planAdapterSelect").value;
+    const navTech = document.getElementById("planNavTechSelect").value;
+    const browser = document.getElementById("planBrowserSelect").value;
+    const headless = document.getElementById("planHeadlessToggle").checked;
     const mem = parseInt(document.getElementById("planMemWindow").value, 10) || 30;
-    const { job_id } = await api(`/api/plans/${state.currentObjectiveId}/run`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        engine,
-        adapter,
-        keep_browser_open: adapter === "firefox_visible",
-        memory_window: mem,
-      }),
-    });
-    const es = new EventSource(`/api/plans/events/${job_id}`);
+    let jobRes;
+    try {
+      jobRes = await api(`/api/plans/${state.currentObjectiveId}/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          engine,
+          nav_tech: navTech,
+          browser,
+          headless,
+          keep_browser_open: !headless,
+          memory_window: mem,
+        }),
+      });
+    } catch (err) {
+      alert(`Configuração de navegador inválida: ${err.message}`);
+      return;
+    }
+    const es = new EventSource(`/api/plans/events/${jobRes.job_id}`);
     es.onmessage = async (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.snapshot) renderPlanSnapshot(msg.snapshot, msg.dom || null);
@@ -605,6 +677,7 @@
     await refreshStatus();
     await loadScan();
     await loadReports();
+    await loadBrowserCapabilities();
     setInterval(refreshStatus, 10000);
   }
 

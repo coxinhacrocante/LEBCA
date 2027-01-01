@@ -9,9 +9,8 @@ from typing import Any
 
 from .agent_loop import AgentRunner
 from .hardware import detect_hardware
-from .firefox_adapter import VisibleFirefoxAdapter
 from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_offline_plan
-from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
+from .perception import create_browser_adapter
 from .plan_store import PlanStore
 from .system1 import DeterministicSimEngine, load_text_engine
 from .vision_adapter import DesktopVisionAdapter
@@ -47,7 +46,11 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "objective_id": {"type": "string"},
                 "memory_window": {"type": "integer", "default": 30},
                 "engine": {"type": "string", "enum": ["simulated", "laya_onnx"], "default": "simulated"},
-                "adapter": {"type": "string", "enum": ["simulated", "live_http", "firefox_visible"], "default": "simulated"},
+                "nav_tech": {"type": "string", "enum": ["simulated", "http_dom", "marionette", "playwright"]},
+                "browser": {"type": "string", "enum": ["firefox", "chromium", "webkit"], "default": "firefox"},
+                "headless": {"type": "boolean", "default": False},
+                "keep_browser_open": {"type": "boolean", "default": False},
+                "adapter": {"type": "string", "enum": ["simulated", "live_http", "firefox_visible"]},
             },
             "required": ["objective_id"],
         },
@@ -61,7 +64,11 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "objective_id": {"type": "string"},
                 "memory_window": {"type": "integer", "default": 30},
                 "engine": {"type": "string", "enum": ["simulated", "laya_onnx"], "default": "simulated"},
-                "adapter": {"type": "string", "enum": ["simulated", "live_http", "firefox_visible"], "default": "simulated"},
+                "nav_tech": {"type": "string", "enum": ["simulated", "http_dom", "marionette", "playwright"]},
+                "browser": {"type": "string", "enum": ["firefox", "chromium", "webkit"], "default": "firefox"},
+                "headless": {"type": "boolean", "default": False},
+                "keep_browser_open": {"type": "boolean", "default": False},
+                "adapter": {"type": "string", "enum": ["simulated", "live_http", "firefox_visible"]},
             },
             "required": ["objective_id"],
         },
@@ -157,14 +164,14 @@ class LEBCAMCPServer:
             obj_id = str(args["objective_id"])
             win = int(args.get("memory_window", 30))
             eng_name = str(args.get("engine", "simulated"))
-            adp_name = str(args.get("adapter", "simulated"))
             eng = load_text_engine(self.root) if eng_name == "laya_onnx" else DeterministicSimEngine()
-            if adp_name == "firefox_visible":
-                adp = VisibleFirefoxAdapter()
-            elif adp_name == "live_http":
-                adp = LiveHTTPBrowserAdapter()
-            else:
-                adp = SimulatedBrowserAdapter()
+            adp = create_browser_adapter(
+                nav_tech=args.get("nav_tech"),
+                browser=str(args.get("browser", "firefox")),
+                headless=bool(args.get("headless", False)),
+                keep_open=bool(args.get("keep_browser_open", False)),
+                legacy_adapter=args.get("adapter"),
+            )
             try:
                 runner = AgentRunner(self.store, eng, adp, memory_window=win)
                 return runner.run(obj_id)

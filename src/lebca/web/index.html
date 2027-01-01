@@ -379,12 +379,29 @@
                 <option value="laya_onnx">Laya ONNX Real (Ativo)</option>
               </select>
             </label>
-            <label>Adaptador Web
-              <select id="planAdapterSelect">
-                <option value="simulated">Navegador Simulado</option>
-                <option value="live_http">Wikipedia Ao Vivo (HTTP)</option>
-                <option value="firefox_visible">Firefox Visível na Tela (antiX)</option>
+            <label>Tecnologia de Navegação
+              <select id="planNavTechSelect">
+                <option value="marionette">Marionette Nativo</option>
+                <option value="http_dom">HTTP + DOM (Leve)</option>
+                <option value="playwright">Playwright</option>
+                <option value="simulated">Simulador Offline</option>
               </select>
+            </label>
+            <label>Navegador
+              <select id="planBrowserSelect">
+                <option value="firefox">Firefox</option>
+                <option value="chromium">Chromium / Chrome</option>
+                <option value="webkit">WebKit</option>
+              </select>
+            </label>
+            <label>Exibição (Headless)
+              <div class="toggle-wrap">
+                <label class="toggle-switch" title="Alternar entre Visível na Tela e Headless (Oculto)">
+                  <input type="checkbox" id="planHeadlessToggle">
+                  <span class="toggle-slider"></span>
+                </label>
+                <span class="small" id="planHeadlessLabel">Visível na Tela</span>
+              </div>
             </label>
             <label>Memória Deslizante (N)
               <input type="number" id="planMemWindow" value="30" min="5" max="100">

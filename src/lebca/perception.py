@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import os
+from pathlib import Path
 import re
+import shutil
 from typing import Any, Protocol
 from urllib.parse import quote_plus, urljoin
 
@@ -197,13 +200,26 @@ def is_playwright_available() -> bool:
 
 
 class PlaywrightBrowserAdapter:
-    """Optional real headless browser adapter using Playwright when installed."""
+    """Optional real browser adapter using Playwright when installed."""
 
-    def __init__(self, headless: bool = True) -> None:
+    def __init__(self, browser: str = "firefox", headless: bool = True) -> None:
         from playwright.sync_api import sync_playwright
 
+        chosen_browser = browser.strip().lower()
+        if chosen_browser not in ("firefox", "chromium", "webkit"):
+            raise ValueError(f"Navegador Playwright não suportado: {browser}")
+
+        if not headless and os.name != "nt":
+            os.environ.setdefault("DISPLAY", ":0")
+            xauth = Path.home() / ".Xauthority"
+            if "XAUTHORITY" not in os.environ and xauth.exists():
+                os.environ["XAUTHORITY"] = str(xauth)
+
+        self.browser_name = chosen_browser
+        self.headless = bool(headless)
         self._pw = sync_playwright().start()
-        self._browser = self._pw.firefox.launch(headless=headless)
+        launcher = getattr(self._pw, chosen_browser)
+        self._browser = launcher.launch(headless=self.headless)
         self._context = self._browser.new_context()
         self._pages = [self._context.new_page()]
         self._active_idx = 0
@@ -239,23 +255,32 @@ class PlaywrightBrowserAdapter:
 
     def execute(self, action: str, text: str | None = None) -> ActionResult:
         p = self._page
-        if action == "goto_google":
-            p.goto("https://www.google.com", timeout=15000)
-            return ActionResult(True, action, "Navegou para Google")
-        if action == "type_search":
+        if action in ("goto_wikipedia", "goto_google"):
+            url = "https://en.wikipedia.org/wiki/Main_Page" if action == "goto_wikipedia" else "https://www.google.com"
+            p.goto(url, timeout=15000)
+            return ActionResult(True, action, f"Navegou para {url}")
+        if action in ("type_search", "search_wikipedia"):
             q = text or ""
-            p.locator("textarea[name='q'], input[name='q']").first.fill(q)
-            p.keyboard.press("Enter")
-            p.wait_for_load_state("domcontentloaded", timeout=15000)
+            if action == "search_wikipedia":
+                p.goto(f"https://en.wikipedia.org/w/index.php?search={quote_plus(q)}", timeout=15000)
+            else:
+                p.locator("textarea[name='q'], input[name='q']").first.fill(q)
+                p.keyboard.press("Enter")
+                p.wait_for_load_state("domcontentloaded", timeout=15000)
             return ActionResult(True, action, f"Pesquisou '{q}'")
-        if action == "click_wikipedia":
-            p.locator("a[href*='wikipedia.org']").first.click(timeout=10000)
+        if action == "click_wikipedia" or action.startswith("click_link_"):
+            if action.startswith("click_link_"):
+                idx = max(0, int(action.split("_")[-1]) - 1) if action.split("_")[-1].isdigit() else 0
+                loc = p.locator("ul.mw-search-results li.mw-search-result .mw-search-result-heading a").nth(idx)
+            else:
+                loc = p.locator("a[href*='wikipedia.org']").first
+            loc.click(timeout=10000)
             p.wait_for_load_state("domcontentloaded", timeout=15000)
-            return ActionResult(True, action, "Abriu Wikipedia")
+            return ActionResult(True, action, "Abriu artigo")
         if action == "scroll_page":
             p.evaluate("window.scrollTo(0, document.body.scrollHeight)")
             return ActionResult(True, action, "Rolou página")
-        if action == "extract_and_save":
+        if action == "extract_and_save" or action.startswith("extract_p"):
             txt = (p.inner_text("body") or "")[:800]
             self.saved_notes[text or p.title()] = txt
             return ActionResult(True, action, "Texto extraído", extracted_text=txt)
@@ -624,3 +649,124 @@ class LiveHTTPBrowserAdapter:
     def close(self) -> None:
         if self._owns_client:
             self._client.close()
+
+
+def detect_browser_capabilities() -> dict[str, Any]:
+    """Inspect available navigation technologies and browser binaries on the host."""
+    ff_bin = shutil.which("firefox-esr") or shutil.which("firefox")
+    ch_bin = shutil.which("chromium") or shutil.which("chromium-browser") or shutil.which("google-chrome")
+    pw_ok = is_playwright_available()
+    return {
+        "technologies": {
+            "marionette": {
+                "label": "Marionette Nativo (Firefox)",
+                "available": bool(ff_bin),
+                "browsers": ["firefox"],
+                "supports_headless_toggle": True,
+            },
+            "http_dom": {
+                "label": "HTTP + DOM (Leve, sem browser)",
+                "available": True,
+                "browsers": [],
+                "supports_headless_toggle": False,
+                "fixed_headless": True,
+            },
+            "playwright": {
+                "label": "Playwright",
+                "available": pw_ok,
+                "browsers": ["firefox", "chromium", "webkit"],
+                "supports_headless_toggle": True,
+            },
+            "simulated": {
+                "label": "Simulador Offline (~1 ms)",
+                "available": True,
+                "browsers": [],
+                "supports_headless_toggle": False,
+                "fixed_headless": True,
+            },
+        },
+        "browsers": {
+            "firefox": {"label": "Firefox (ESR)", "available": bool(ff_bin), "binary": ff_bin},
+            "chromium": {"label": "Chromium / Chrome", "available": bool(ch_bin), "binary": ch_bin},
+            "webkit": {"label": "WebKit (Playwright)", "available": pw_ok, "binary": None},
+        },
+        "defaults": {
+            "nav_tech": "marionette" if ff_bin else "http_dom",
+            "browser": "firefox",
+            "headless": False if ff_bin else True,
+        },
+    }
+
+
+def validate_browser_config(
+    nav_tech: str | None = None,
+    browser: str = "firefox",
+    headless: bool = False,
+    legacy_adapter: str | None = None,
+) -> tuple[str, str, bool]:
+    """Resolve and validate (nav_tech, browser, headless), raising ValueError/RuntimeError if invalid."""
+    if nav_tech is None:
+        legacy_map: dict[str | None, tuple[str, str, bool]] = {
+            None: ("simulated", "none", True),
+            "simulated": ("simulated", "none", True),
+            "live_http": ("http_dom", "none", True),
+            "firefox_visible": ("marionette", "firefox", False),
+            "playwright": ("playwright", "firefox", True),
+        }
+        if legacy_adapter not in legacy_map:
+            raise ValueError(f"Adaptador legado desconhecido: {legacy_adapter}")
+        return legacy_map[legacy_adapter]
+
+    tech = nav_tech.strip().lower()
+    br = (browser or "firefox").strip().lower()
+
+    if tech in ("simulated", "http_dom"):
+        return tech, "none", True
+
+    if tech == "marionette":
+        if br != "firefox":
+            raise ValueError("A tecnologia Marionette suporta apenas o navegador Firefox.")
+        if not (shutil.which("firefox-esr") or shutil.which("firefox")):
+            raise RuntimeError("Firefox (firefox-esr/firefox) não encontrado no sistema.")
+        return tech, br, bool(headless)
+
+    if tech == "playwright":
+        if br not in ("firefox", "chromium", "webkit"):
+            raise ValueError(f"Navegador Playwright inválido: {browser}")
+        if not is_playwright_available():
+            raise RuntimeError("Playwright não está instalado neste ambiente (.venv).")
+        return tech, br, bool(headless)
+
+    raise ValueError(f"Tecnologia de navegação desconhecida: {nav_tech}")
+
+
+def create_browser_adapter(
+    nav_tech: str | None = None,
+    browser: str = "firefox",
+    headless: bool = False,
+    keep_open: bool = False,
+    legacy_adapter: str | None = None,
+    wiki_lang: str = "en",
+) -> BrowserAdapter:
+    """Instantiate the configured browser adapter from (nav_tech, browser, headless)."""
+    tech, br, resolved_headless = validate_browser_config(
+        nav_tech=nav_tech,
+        browser=browser,
+        headless=headless,
+        legacy_adapter=legacy_adapter,
+    )
+    if tech == "simulated":
+        return SimulatedBrowserAdapter()
+    if tech == "http_dom":
+        return LiveHTTPBrowserAdapter(wiki_lang=wiki_lang)
+    if tech == "marionette":
+        from .firefox_adapter import VisibleFirefoxAdapter
+
+        return VisibleFirefoxAdapter(
+            wiki_lang=wiki_lang,
+            headless=resolved_headless,
+            keep_open=(keep_open and not resolved_headless),
+        )
+    if tech == "playwright":
+        return PlaywrightBrowserAdapter(browser=br, headless=resolved_headless)
+    raise ValueError(f"Tecnologia não suportada: {tech}")

@@ -28,8 +28,7 @@ from .downloader import delete_candidate_cache, download_candidate, list_cached_
 from .hardware import HardwareProfile, detect_hardware, simulate_hardware
 from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_plan_with_llm
 from .mcp_server import LEBCAMCPServer, MCP_TOOLS, generate_mcp_client_configs
-from .firefox_adapter import VisibleFirefoxAdapter
-from .perception import LiveHTTPBrowserAdapter, PlaywrightBrowserAdapter, SimulatedBrowserAdapter
+from .perception import create_browser_adapter, detect_browser_capabilities, validate_browser_config
 from .plan_store import PlanStore, build_live_wikipedia_mission_plan, build_nutrients_demo_plan
 from .selector import apply_selection_and_cleanup
 from .system1 import DeterministicSimEngine, load_active_vision_engine, load_text_engine
@@ -65,7 +64,10 @@ class PlanCreateRequest(BaseModel):
 
 class PlanRunRequest(BaseModel):
     engine: str = "simulated"  # "simulated" | "laya_onnx"
-    adapter: str = "simulated"  # "simulated" | "live_http" | "firefox_visible" | "playwright"
+    nav_tech: str | None = None  # "marionette" | "http_dom" | "playwright" | "simulated"
+    browser: str = "firefox"  # "firefox" | "chromium" | "webkit" | "none"
+    headless: bool = False
+    adapter: str | None = None  # legacy backwards-compatible alias
     candidate_id: str | None = None
     keep_browser_open: bool = False
     memory_window: int = Field(default=30, ge=5, le=100)
@@ -470,6 +472,10 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
             raise HTTPException(status_code=404, detail="Plano não encontrado")
         return {"deleted": True, "objective_id": safe_id}
 
+    @app.get("/api/browser/capabilities")
+    def api_browser_capabilities() -> dict[str, Any]:
+        return detect_browser_capabilities()
+
     @app.post("/api/plans/{objective_id}/run")
     def api_plan_run(objective_id: str, body: PlanRunRequest) -> dict[str, Any]:
         safe_id = _validate_segment(objective_id, "objective_id")
@@ -477,6 +483,16 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
             plan_store.get_plan_snapshot(safe_id)
         except KeyError:
             raise HTTPException(status_code=404, detail="Plano não encontrado")
+
+        try:
+            validate_browser_config(
+                nav_tech=body.nav_tech,
+                browser=body.browser,
+                headless=body.headless,
+                legacy_adapter=body.adapter,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
         active = next((j for j in plan_jobs.values() if j["objective_id"] == safe_id and j["status"] == "running"), None)
         if active:
@@ -494,14 +510,13 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
         plan_jobs[job_id] = job_state
 
         def _worker() -> None:
-            if body.adapter == "firefox_visible":
-                adapter = VisibleFirefoxAdapter(keep_open=body.keep_browser_open)
-            elif body.adapter == "live_http":
-                adapter = LiveHTTPBrowserAdapter()
-            elif body.adapter == "playwright":
-                adapter = PlaywrightBrowserAdapter()
-            else:
-                adapter = SimulatedBrowserAdapter()
+            adapter = create_browser_adapter(
+                nav_tech=body.nav_tech,
+                browser=body.browser,
+                headless=body.headless,
+                keep_open=body.keep_browser_open,
+                legacy_adapter=body.adapter,
+            )
             try:
                 engine = load_text_engine(root, candidate_id=body.candidate_id) if body.engine == "laya_onnx" else DeterministicSimEngine()
                 runner = AgentRunner(

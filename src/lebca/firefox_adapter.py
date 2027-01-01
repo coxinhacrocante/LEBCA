@@ -37,15 +37,15 @@ def _build_display_env() -> dict[str, str]:
 class _MarionetteClient:
     """Minimal pure-stdlib Marionette v3 TCP client for Firefox ESR."""
 
-    def __init__(self, binary: str = "firefox-esr") -> None:
-        self.binary = binary
+    def __init__(self, binary: str | None = None) -> None:
+        self.binary = binary or shutil.which("firefox-esr") or shutil.which("firefox") or "firefox-esr"
         self.port: int = 0
         self.profile_dir: Path | None = None
         self.proc: subprocess.Popen[bytes] | None = None
         self.sock: socket.socket | None = None
         self._msg_id = 0
 
-    def start(self, startup_timeout: float = 45.0) -> None:
+    def start(self, startup_timeout: float = 45.0, headless: bool = False) -> None:
         self.port = _pick_free_port()
         self.profile_dir = Path(tempfile.mkdtemp(prefix="lebca_ff_"))
         user_js = (
@@ -60,15 +60,19 @@ class _MarionetteClient:
         )
         (self.profile_dir / "user.js").write_text(user_js, encoding="utf-8")
 
+        cmd = [self.binary]
+        if headless:
+            cmd.append("--headless")
+        cmd.extend([
+            "--no-remote",
+            "--profile",
+            str(self.profile_dir),
+            "--marionette",
+            "about:blank",
+        ])
+
         self.proc = subprocess.Popen(
-            [
-                self.binary,
-                "--no-remote",
-                "--profile",
-                str(self.profile_dir),
-                "--marionette",
-                "about:blank",
-            ],
+            cmd,
             env=_build_display_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -97,10 +101,11 @@ class _MarionetteClient:
         # Consume Marionette handshake greeting packet
         self._recv_packet()
         self.command("WebDriver:NewSession", {"capabilities": {}})
-        try:
-            self.command("WebDriver:SetWindowRect", {"x": 40, "y": 40, "width": 1360, "height": 900})
-        except Exception:
-            pass
+        if not headless:
+            try:
+                self.command("WebDriver:SetWindowRect", {"x": 40, "y": 40, "width": 1360, "height": 900})
+            except Exception:
+                pass
 
     def _recv_exact(self, n: int) -> bytes:
         assert self.sock is not None
@@ -202,16 +207,18 @@ class VisibleFirefoxAdapter:
         wiki_lang: str = "en",
         step_delay_s: float = 0.9,
         keep_open: bool = False,
+        headless: bool = False,
         client: Any = None,
         max_paragraphs: int = 6,
     ) -> None:
         self.wiki_lang = wiki_lang
-        self.step_delay_s = max(0.0, float(step_delay_s))
-        self.keep_open = keep_open
+        self.headless = bool(headless)
+        self.step_delay_s = 0.0 if self.headless else max(0.0, float(step_delay_s))
+        self.keep_open = False if self.headless else bool(keep_open)
         self.max_paragraphs = max(2, int(max_paragraphs))
         self._client = client or _MarionetteClient()
         if client is None:
-            self._client.start()
+            self._client.start(headless=self.headless)
         self.tabs: list[dict[str, Any]] = [self._new_blank_tab()]
         self.active_idx = 0
         self.saved_notes: dict[str, str] = {}
@@ -246,6 +253,8 @@ class VisibleFirefoxAdapter:
         model_name: str = "",
     ) -> None:
         """Render or update a floating top-right LEBCA HUD overlay in the live Firefox page."""
+        if self.headless:
+            return
         try:
             self._client.execute_script(
                 """
@@ -279,6 +288,8 @@ class VisibleFirefoxAdapter:
 
     def show_mission_complete_hud(self, summary: str) -> None:
         """Update the HUD overlay to emerald when the mission finishes."""
+        if self.headless:
+            return
         try:
             self._client.execute_script(
                 """
@@ -311,6 +322,8 @@ class VisibleFirefoxAdapter:
             pass
 
     def _highlight_search_link(self, index: int) -> None:
+        if self.headless:
+            return
         try:
             self._client.execute_script(
                 """
@@ -331,6 +344,8 @@ class VisibleFirefoxAdapter:
             pass
 
     def _highlight_paragraph(self, index: int, badge_text: str) -> None:
+        if self.headless:
+            return
         try:
             self._client.execute_script(
                 """
@@ -673,3 +688,6 @@ class VisibleFirefoxAdapter:
         if self.keep_open:
             self.show_mission_complete_hud(f"{len(self.saved_notes)} tópico(s) capturado(s) na Wikipedia!")
         self._client.close(keep_open=self.keep_open)
+
+
+FirefoxMarionetteAdapter = VisibleFirefoxAdapter

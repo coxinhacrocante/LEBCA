@@ -11,7 +11,12 @@ from fastapi.testclient import TestClient
 
 from lebca.agent_loop import AgentRunner
 from lebca.firefox_adapter import VisibleFirefoxAdapter
-from lebca.perception import LiveHTTPBrowserAdapter
+from lebca.perception import (
+    LiveHTTPBrowserAdapter,
+    SimulatedBrowserAdapter,
+    create_browser_adapter,
+    detect_browser_capabilities,
+)
 from lebca.plan_store import PlanStore, build_live_wikipedia_mission_plan
 from lebca.server import create_app
 from lebca.system1 import DecisionOutput
@@ -290,3 +295,67 @@ def test_api_live_wikipedia_preset_endpoint(tmp_path: Path) -> None:
     assert len(snap["steps"]) == 2
     assert snap["steps"][0]["topic"] == "antiX Linux"
     assert snap["steps"][1]["topic"] == "Intel Core 2 Merom"
+
+
+def test_browser_capabilities_and_factory(monkeypatch: Any) -> None:
+    import pytest
+
+    caps = detect_browser_capabilities()
+    assert set(caps["technologies"].keys()) == {"marionette", "http_dom", "playwright", "simulated"}
+    assert set(caps["browsers"].keys()) == {"firefox", "chromium", "webkit"}
+
+    assert isinstance(create_browser_adapter(nav_tech="simulated", browser="firefox", headless=True), SimulatedBrowserAdapter)
+    adp_http = create_browser_adapter(nav_tech="http_dom", browser="chromium", headless=False)
+    assert isinstance(adp_http, LiveHTTPBrowserAdapter)
+    adp_http.close()
+
+    # Legacy alias compatibility
+    assert isinstance(create_browser_adapter(legacy_adapter="simulated"), SimulatedBrowserAdapter)
+    adp_leg = create_browser_adapter(legacy_adapter="live_http")
+    assert isinstance(adp_leg, LiveHTTPBrowserAdapter)
+    adp_leg.close()
+
+    with pytest.raises(ValueError, match="Firefox"):
+        create_browser_adapter(nav_tech="marionette", browser="chromium", headless=False)
+
+    monkeypatch.setattr("lebca.perception.is_playwright_available", lambda: False)
+    with pytest.raises(RuntimeError, match="Playwright"):
+        create_browser_adapter(nav_tech="playwright", browser="firefox", headless=True)
+
+
+def test_visible_firefox_adapter_headless_forces_no_delay_and_no_keep_open() -> None:
+    mock_client = _MockMarionetteClient()
+    adapter = VisibleFirefoxAdapter(step_delay_s=2.5, keep_open=True, headless=True, client=mock_client)
+    assert adapter.headless is True
+    assert adapter.step_delay_s == 0.0
+    assert adapter.keep_open is False
+    adapter.show_decision_hud(1, "goto_wikipedia", 0.9, "Test")
+    assert mock_client.scripts == []
+    adapter.close()
+    assert mock_client.closed_keep_open is False
+
+
+def test_api_browser_capabilities_and_plan_run_config(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    (ws / "data").mkdir(parents=True)
+    shutil.copy("data/models_catalog.json", ws / "data" / "models_catalog.json")
+    client = TestClient(create_app(ws))
+
+    caps_res = client.get("/api/browser/capabilities")
+    assert caps_res.status_code == 200
+    assert "technologies" in caps_res.json()
+
+    created = client.post("/api/plans", json={"preset": "nutrients"})
+    obj_id = created.json()["objective_id"]
+
+    bad_run = client.post(
+        f"/api/plans/{obj_id}/run",
+        json={"engine": "simulated", "nav_tech": "marionette", "browser": "chromium", "headless": False},
+    )
+    assert bad_run.status_code == 400
+
+    ok_run = client.post(
+        f"/api/plans/{obj_id}/run",
+        json={"engine": "simulated", "nav_tech": "simulated", "browser": "firefox", "headless": True},
+    )
+    assert ok_run.status_code == 200
