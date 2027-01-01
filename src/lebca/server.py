@@ -578,7 +578,8 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
     def api_llm_protocol() -> dict[str, Any]:
         return {
             "system2_prompt": LEBCA_SYSTEM2_PROMPT,
-            "providers": ["local_template", "openai", "anthropic", "gemini"],
+            "providers": ["openai", "anthropic", "gemini", "ollama", "lmstudio"],
+            "debug_providers": ["local_template"],
         }
 
     @app.post("/api/llm/plan")

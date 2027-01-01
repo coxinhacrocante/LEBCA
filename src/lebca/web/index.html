@@ -210,6 +210,13 @@
               <p class="muted">Compare latência sequencial vs referenciais humanos, curvas de paralelismo (batching) e consumo de memória.</p>
             </div>
             <div class="head-actions">
+              <div class="bench-scale-bar" title="Alterna os gráficos entre escala logarítmica e linear">
+                <span>Escala Logarítmica</span>
+                <label class="toggle-switch">
+                  <input type="checkbox" id="benchLogScaleToggle" checked>
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
               <select id="runSelector" class="select-input"></select>
               <button class="btn btn-primary" id="startBenchmarkBtn">Rodar Benchmark dos Selecionados</button>
             </div>
@@ -236,28 +243,29 @@
           <!-- KPI Cards -->
           <div class="kpi-grid" id="benchKpis"></div>
 
-          <!-- Interactive SVG Charts -->
+          <!-- Interactive Chart.js Charts -->
           <div class="charts-grid">
             <div class="card chart-card full">
               <div class="card-head">
                 <h3>Latência Sequencial (B=1) vs Referenciais Humanos</h3>
-                <span class="muted small">50 ms Tempo Real • 250 ms Reflexo • 650 ms Clique UI • 1000 ms Navegação</span>
+                <span class="muted small">Compare com tempos de resposta humanos abaixo</span>
               </div>
-              <div id="svgChartLatency" class="svg-host"></div>
+              <div class="chart-canvas-box tall"><canvas id="chartLatency"></canvas></div>
+              <div id="latencyExtLegend" class="chart-ext-legend"></div>
             </div>
             <div class="card chart-card">
               <div class="card-head">
                 <h3>Paralelismo / Batching (Decisões por Segundo)</h3>
                 <span class="muted small">Passe o mouse nos pontos</span>
               </div>
-              <div id="svgChartBatching" class="svg-host"></div>
+              <div class="chart-canvas-box"><canvas id="chartBatching"></canvas></div>
             </div>
             <div class="card chart-card">
               <div class="card-head">
                 <h3>Memória RAM/VRAM vs Velocidade Máxima</h3>
-                <span class="muted small">Azul = Texto • Roxo = Visão</span>
+                <span class="muted small">○ CPU • △ GPU</span>
               </div>
-              <div id="svgChartMemory" class="svg-host"></div>
+              <div class="chart-canvas-box"><canvas id="chartMemory"></canvas></div>
             </div>
           </div>
 
@@ -352,37 +360,40 @@
           <div class="card">
             <div class="card-head">
               <h3>Gerador System 2 (Linguagem Natural → Plano 3 Níveis)</h3>
-              <span class="muted small">Offline ou via API OpenAI / Claude / Gemini</span>
+              <span class="muted small">APIs de LLM na nuvem (OpenAI, Claude, Gemini) ou locais (Ollama, LM Studio)</span>
             </div>
             <div class="bench-config">
-              <label style="flex:1;min-width:240px">Tarefa
+              <label style="flex:1;min-width:220px">Tarefa
                 <input type="text" id="llmPromptInput" placeholder="Ex: Pesquise sobre Python, Rust e Go em várias abas">
               </label>
-              <label>Provider
+              <label>Provider LLM
                 <select id="llmProviderSelect">
-                  <option value="local_template">Offline Inteligente (0 custo)</option>
-                  <option value="openai">OpenAI / Ollama</option>
-                  <option value="anthropic">Anthropic Claude</option>
-                  <option value="gemini">Google Gemini</option>
+                  <option value="openai">OpenAI (Nuvem)</option>
+                  <option value="anthropic">Anthropic Claude (Nuvem)</option>
+                  <option value="gemini">Google Gemini (Nuvem)</option>
+                  <option value="ollama">Ollama (LLM Local)</option>
+                  <option value="lmstudio">LM Studio (LLM Local)</option>
                 </select>
               </label>
+              <label>Modelo (opcional)
+                <input type="text" id="llmModelInput" placeholder="Ex: gpt-4o-mini / llama3.2" style="width:165px">
+              </label>
+              <label>Base URL (opcional)
+                <input type="text" id="llmBaseUrlInput" placeholder="http://127.0.0.1:11434/v1" style="width:185px">
+              </label>
               <label>API Key (opcional)
-                <input type="password" id="llmApiKeyInput" placeholder="Env var ou cole aqui">
+                <input type="password" id="llmApiKeyInput" placeholder="Env var ou cole aqui" style="width:150px">
               </label>
               <button class="btn btn-primary" id="generateLlmPlanBtn">Gerar Plano</button>
             </div>
           </div>
 
           <div class="card bench-config">
-            <label>Motor System 1
-              <select id="planEngineSelect"></select>
-            </label>
             <label>Tecnologia de Navegação
               <select id="planNavTechSelect">
                 <option value="marionette">Marionette Nativo</option>
                 <option value="http_dom">HTTP + DOM (Leve)</option>
                 <option value="playwright">Playwright</option>
-                <option value="simulated">Simulador Offline</option>
               </select>
             </label>
             <label>Navegador
@@ -392,14 +403,17 @@
                 <option value="webkit">WebKit</option>
               </select>
             </label>
-            <label>Exibição (Headless)
+            <label>Headless
               <div class="toggle-wrap">
-                <label class="toggle-switch" title="Alternar entre Visível na Tela e Headless (Oculto)">
+                <label class="toggle-switch" title="Alternar entre janela visível na tela e modo headless">
                   <input type="checkbox" id="planHeadlessToggle">
                   <span class="toggle-slider"></span>
                 </label>
-                <span class="small" id="planHeadlessLabel">Visível na Tela</span>
               </div>
+            </label>
+            <label class="chk hidden" id="debugSimEngineWrap" style="padding-bottom:6px">
+              <input type="checkbox" id="debugSimEngineToggle">
+              <span class="small">Simulador sem IA (Debug)</span>
             </label>
           </div>
 
@@ -414,7 +428,7 @@
           <!-- Full-width n8n-style Real-Time Node Graph -->
           <div class="card">
             <div class="card-head">
-              <h3>Fluxo Hierárquico em Tempo Real (Objetivo → Passos → Micro-Instruções)</h3>
+              <h3>Fluxo em grafos ao vivo</h3>
               <div class="head-actions">
                 <span class="badge badge-ok" id="planStatusBadge">AGUARDANDO</span>
                 <button class="btn btn-ghost" id="clearPlanViewBtn" title="Limpar pesquisa atual da tela">Limpar</button>
@@ -535,6 +549,7 @@
   <!-- Global SVG Chart Tooltip -->
   <div class="chart-tooltip hidden" id="chartTooltip"></div>
 
+  <script src="/static/vendor/chart.umd.min.js"></script>
   <script src="/static/charts.js"></script>
   <script src="/static/graph.js"></script>
   <script src="/static/app.js"></script>

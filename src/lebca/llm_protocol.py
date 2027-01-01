@@ -123,12 +123,23 @@ def generate_plan_with_llm(
             "plan": generate_offline_plan(user_prompt),
         }
 
-    if prov == "openai":
-        key = api_key or os.getenv("OPENAI_API_KEY")
-        if not key and not base_url:
-            raise ValueError("Informe api_key ou defina OPENAI_API_KEY")
-        url = f"{(base_url or 'https://api.openai.com/v1').rstrip('/')}/chat/completions"
-        chosen_model = model or "gpt-4o-mini"
+    if prov in ("openai", "ollama", "lmstudio"):
+        if prov == "ollama":
+            key = api_key or os.getenv("OLLAMA_API_KEY")
+            resolved_base = base_url or os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
+            chosen_model = model or "llama3.2"
+        elif prov == "lmstudio":
+            key = api_key or os.getenv("LMSTUDIO_API_KEY")
+            resolved_base = base_url or os.getenv("LMSTUDIO_BASE_URL", "http://127.0.0.1:1234/v1")
+            chosen_model = model or "local-model"
+        else:
+            key = api_key or os.getenv("OPENAI_API_KEY")
+            if not key and not base_url:
+                raise ValueError("Informe api_key ou defina OPENAI_API_KEY")
+            resolved_base = base_url or "https://api.openai.com/v1"
+            chosen_model = model or "gpt-4o-mini"
+
+        url = f"{resolved_base.rstrip('/')}/chat/completions"
         headers = {"Content-Type": "application/json"}
         if key:
             headers["Authorization"] = f"Bearer {key}"
@@ -148,7 +159,7 @@ def generate_plan_with_llm(
         )
         resp.raise_for_status()
         content = resp.json()["choices"][0]["message"]["content"]
-        return {"provider": "openai", "model": chosen_model, "plan": extract_plan_json(content)}
+        return {"provider": prov, "model": chosen_model, "plan": extract_plan_json(content)}
 
     if prov == "anthropic":
         key = api_key or os.getenv("ANTHROPIC_API_KEY")

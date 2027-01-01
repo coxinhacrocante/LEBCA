@@ -498,7 +498,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     pask = sub.add_parser("ask", help="Gera plano (System 2) e executa (System 1) em 1 comando")
     pask.add_argument("task", help="Tarefa em linguagem natural")
-    pask.add_argument("--provider", default="local_template", choices=["local_template", "openai", "anthropic", "gemini"])
+    pask.add_argument(
+        "--provider",
+        default="local_template",
+        choices=["local_template", "openai", "anthropic", "gemini", "ollama", "lmstudio"],
+    )
     pask.add_argument("--model", default=None)
     pask.add_argument("--api-key", default=None)
     pask.add_argument("--base-url", default=None)

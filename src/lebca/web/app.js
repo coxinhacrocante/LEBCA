@@ -38,7 +38,6 @@
       renderCurrentWorkspace();
       loadVisionSnapshot();
       loadBrowserCapabilities();
-      loadEngineOptions();
     }
     if (tabName === "mcp") loadMcpTab();
   }
@@ -47,6 +46,7 @@
     const root = document.documentElement;
     const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
     root.setAttribute("data-theme", next);
+    renderCurrentCharts();
   }
 
   async function refreshStatus() {
@@ -184,6 +184,15 @@
     }
   }
 
+  function renderCurrentCharts() {
+    const results = state.currentReportData?.results || [];
+    const logToggle = document.getElementById("benchLogScaleToggle");
+    const logScale = logToggle ? Boolean(logToggle.checked) : true;
+    LEBCACharts.renderLatencyVsHuman("chartLatency", "latencyExtLegend", results, { logScale });
+    LEBCACharts.renderBatchingCurves("chartBatching", results, { logScale });
+    LEBCACharts.renderMemoryVsSpeed("chartMemory", results, { logScale });
+  }
+
   async function loadReportDetail(runId) {
     const detail = await api(`/api/reports/${runId}`);
     state.currentRunId = runId;
@@ -203,9 +212,7 @@
       <div class="kpi-card"><div class="k-label">Referencial Humano UI</div><div class="k-val">650 ms</div><div class="k-sub">Meta tempo real local: &lt;50 ms</div></div>
     `;
 
-    LEBCACharts.renderLatencyVsHuman(document.getElementById("svgChartLatency"), results);
-    LEBCACharts.renderBatchingCurves(document.getElementById("svgChartBatching"), results);
-    LEBCACharts.renderMemoryVsSpeed(document.getElementById("svgChartMemory"), results);
+    renderCurrentCharts();
 
     document.getElementById("benchDetailsBody").innerHTML = results.map((r) => {
       const batchesTxt = (r.batches || []).map((b) => `B=${b.batch_size}: ${b.decisions_per_sec} dec/s (${b.p50_ms}ms)`).join(" | ");
@@ -397,6 +404,7 @@
     document.getElementById("sendToBenchmarkBtn").addEventListener("click", () => switchTab("benchmark"));
     document.getElementById("startBenchmarkBtn").addEventListener("click", startBenchmark);
     document.getElementById("runSelector").addEventListener("change", (e) => loadReportDetail(e.target.value));
+    document.getElementById("benchLogScaleToggle").addEventListener("change", renderCurrentCharts);
     document.getElementById("saveSelectionBtn").addEventListener("click", () => saveActiveSelection(false));
     document.getElementById("cleanupUnselectedBtn").addEventListener("click", () => {
       if (confirm("Remover do disco todos os modelos em cache que NÃO estão selecionados acima?")) {
@@ -462,17 +470,29 @@
     });
 
     // Phase 4: System 2 LLM Composer, Vision SoM & MCP Tab
+    document.getElementById("llmProviderSelect").addEventListener("change", (e) => {
+      const urlInput = document.getElementById("llmBaseUrlInput");
+      if (e.target.value === "ollama") urlInput.placeholder = "http://127.0.0.1:11434/v1";
+      else if (e.target.value === "lmstudio") urlInput.placeholder = "http://127.0.0.1:1234/v1";
+      else urlInput.placeholder = "URL customizada (opcional)";
+    });
     document.getElementById("generateLlmPlanBtn").addEventListener("click", async () => {
       const prompt = document.getElementById("llmPromptInput").value.trim();
       if (!prompt) return;
       const provider = document.getElementById("llmProviderSelect").value;
       const apiKey = document.getElementById("llmApiKeyInput").value.trim() || null;
-      const res = await api("/api/llm/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, provider, api_key: apiKey, auto_save: true }),
-      });
-      await setCurrentPlan(res.objective_id);
+      const model = document.getElementById("llmModelInput").value.trim() || null;
+      const baseUrl = document.getElementById("llmBaseUrlInput").value.trim() || null;
+      try {
+        const res = await api("/api/llm/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt, provider, api_key: apiKey, model, base_url: baseUrl, auto_save: true }),
+        });
+        await setCurrentPlan(res.objective_id);
+      } catch (err) {
+        alert(`Erro ao gerar plano (${provider}): ${err.message}`);
+      }
     });
     document.getElementById("refreshVisionBtn").addEventListener("click", loadVisionSnapshot);
     document.getElementById("decideVisionBtn").addEventListener("click", decideVision);
@@ -565,7 +585,7 @@
   function exportCurrentResultTxt() {
     const snap = state.currentSnapshot;
     if (!snap) return;
-    const engineLabel = document.getElementById("planEngineSelect").selectedOptions?.[0]?.textContent || "System 1";
+    const activeTxt = state.activeModels?.text_model?.candidate_id || "ativo (Meus Modelos)";
     const navLabel = document.getElementById("planNavTechSelect").selectedOptions?.[0]?.textContent || "";
     const memVal = document.getElementById("planMemWindow").value;
 
@@ -573,7 +593,7 @@
       "=== LEBCA — Resultado da Pesquisa ===",
       `Objetivo: ${snap.title}`,
       `Status: ${snap.status.toUpperCase()}`,
-      `Motor System 1: ${engineLabel}`,
+      `Modelo System 1: ${activeTxt}`,
       `Navegação: ${navLabel} | Memória: ${memVal} entradas`,
       `Exportado em: ${new Date().toLocaleString()}`,
       "",
@@ -599,50 +619,34 @@
     URL.revokeObjectURL(url);
   }
 
-  function formatCandidateLabel(cid, isActive) {
-    const parts = cid.split("__");
-    const name = parts[0] || cid;
-    const prec = (parts[1] || "").toUpperCase();
-    const dev = (parts[3] || "cpu").toUpperCase();
-    const star = isActive ? " ★ Ativo" : "";
-    return `${name} (${prec} • ${dev})${star}`;
-  }
-
-  async function loadEngineOptions() {
-    try {
-      const [cache, active] = await Promise.all([api("/api/cache"), api("/api/models/active")]);
-      const sel = document.getElementById("planEngineSelect");
-      const prev = sel.value;
-      const activeId = active?.text_model?.candidate_id || null;
-      const textModels = (cache.entries || []).filter((e) => !e.candidate_id.endsWith("vis1"));
-
-      const opts = textModels.map((e) => ({
-        value: `laya_onnx::${e.candidate_id}`,
-        label: formatCandidateLabel(e.candidate_id, e.candidate_id === activeId),
-      }));
-      if (state.debugMode) {
-        opts.push({ value: "simulated", label: "Sem IA — Simulador Rápido (Debug ~1 ms)" });
-      }
-      if (!opts.length) {
-        opts.push({ value: "", label: "Nenhum modelo em cache (baixe na aba Hardware)" });
-      }
-
-      sel.innerHTML = opts.map((o) => `<option value="${o.value}">${o.label}</option>`).join("");
-      if (prev && opts.some((o) => o.value === prev)) {
-        sel.value = prev;
-      } else if (activeId && opts.some((o) => o.value === `laya_onnx::${activeId}`)) {
-        sel.value = `laya_onnx::${activeId}`;
-      }
-    } catch {}
-  }
-
   function syncDebugControls() {
+    const simWrap = document.getElementById("debugSimEngineWrap");
+    const simChk = document.getElementById("debugSimEngineToggle");
+    if (simWrap && simChk) {
+      simWrap.classList.toggle("hidden", !state.debugMode);
+      if (!state.debugMode) simChk.checked = false;
+    }
+
+    const llmSel = document.getElementById("llmProviderSelect");
+    const hasDebugLlm = Array.from(llmSel.options).some((o) => o.value === "local_template");
+    if (state.debugMode && !hasDebugLlm) {
+      const opt = document.createElement("option");
+      opt.value = "local_template";
+      opt.textContent = "Parser Heurístico Offline (Debug)";
+      llmSel.appendChild(opt);
+    } else if (!state.debugMode && hasDebugLlm) {
+      if (llmSel.value === "local_template") llmSel.value = "openai";
+      Array.from(llmSel.options).forEach((o) => {
+        if (o.value === "local_template") o.remove();
+      });
+    }
+
     const techSel = document.getElementById("planNavTechSelect");
     const hasSimOpt = Array.from(techSel.options).some((o) => o.value === "simulated");
     if (state.debugMode && !hasSimOpt) {
       const opt = document.createElement("option");
       opt.value = "simulated";
-      opt.textContent = "Simulador Offline (~1 ms)";
+      opt.textContent = "Simulador Offline (Debug)";
       techSel.appendChild(opt);
     } else if (!state.debugMode && hasSimOpt) {
       if (techSel.value === "simulated") {
@@ -652,7 +656,6 @@
         if (o.value === "simulated") o.remove();
       });
     }
-    loadEngineOptions();
     syncNavControls();
   }
 
@@ -691,13 +694,11 @@
     const tech = document.getElementById("planNavTechSelect").value;
     const brSel = document.getElementById("planBrowserSelect");
     const hdToggle = document.getElementById("planHeadlessToggle");
-    const hdLabel = document.getElementById("planHeadlessLabel");
 
     if (tech === "http_dom" || tech === "simulated") {
       brSel.disabled = true;
       hdToggle.checked = true;
       hdToggle.disabled = true;
-      hdLabel.textContent = "Headless (fixo)";
     } else if (tech === "marionette") {
       brSel.disabled = false;
       brSel.value = "firefox";
@@ -705,14 +706,12 @@
         opt.disabled = opt.value !== "firefox";
       });
       hdToggle.disabled = false;
-      hdLabel.textContent = hdToggle.checked ? "Headless (Oculto)" : "Visível na Tela";
     } else {
       brSel.disabled = false;
       Array.from(brSel.options).forEach((opt) => {
         opt.disabled = false;
       });
       hdToggle.disabled = false;
-      hdLabel.textContent = hdToggle.checked ? "Headless (Oculto)" : "Visível na Tela";
     }
   }
 
@@ -725,13 +724,8 @@
       });
       await setCurrentPlan(created.objective_id);
     }
-    const rawEngine = document.getElementById("planEngineSelect").value;
-    if (!rawEngine) {
-      alert("Nenhum modelo System 1 disponível. Baixe um modelo na aba Hardware & Modelos.");
-      return;
-    }
-    const engine = rawEngine === "simulated" ? "simulated" : "laya_onnx";
-    const candidateId = rawEngine.startsWith("laya_onnx::") ? rawEngine.slice("laya_onnx::".length) : null;
+    const useSim = state.debugMode && Boolean(document.getElementById("debugSimEngineToggle")?.checked);
+    const engine = useSim ? "simulated" : "laya_onnx";
     const navTech = document.getElementById("planNavTechSelect").value;
     const browser = document.getElementById("planBrowserSelect").value;
     const headless = document.getElementById("planHeadlessToggle").checked;
@@ -743,7 +737,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           engine,
-          candidate_id: candidateId,
+          candidate_id: null,
           nav_tech: navTech,
           browser,
           headless,
