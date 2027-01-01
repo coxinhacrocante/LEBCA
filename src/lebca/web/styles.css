@@ -576,3 +576,7 @@ input:focus, select:focus { border-color: var(--accent); }
 .vision-slider-labels span { cursor: pointer; }
 .vision-slider-labels span.active { color: var(--text); font-weight: 600; }
 .btn-paused { border-color: var(--amber); color: var(--amber); }
+.btn-recording {
+  background: var(--bg-card); color: var(--red);
+  border-color: var(--red);
+}

@@ -430,7 +430,7 @@
             </label>
             <label class="chk hidden" id="debugSimEngineWrap" style="padding-bottom:6px">
               <input type="checkbox" id="debugSimEngineToggle">
-              <span class="small">Simulador sem IA (Debug)</span>
+              <span class="small">Simulador sem Modelo de Decisões (Debug)</span>
             </label>
           </div>
 
@@ -505,8 +505,8 @@
                     </span>
                   </div>
                   <div class="head-actions">
-                    <button class="btn btn-ghost" id="refreshVisionBtn">Capturar</button>
-                    <button class="btn btn-primary" id="decideVisionBtn">Decidir Visão</button>
+                    <button class="btn btn-primary" id="recordVisionBtn">Capturar (.pptx)</button>
+                    <button class="btn btn-ghost hidden" id="decideVisionBtn">Testar Visão (Debug)</button>
                   </div>
                 </div>
                 <div class="vision-mode-bar">
@@ -534,24 +534,23 @@
           <div class="page-head">
             <div>
               <h1>Protocolo Bidirecional &amp; Servidor MCP</h1>
-              <p class="muted">Conecte Claude Code, Claude Desktop ou Gemini CLI ao LEBCA via <code>stdio</code> ou HTTP JSON-RPC 2.0 (<code>POST /mcp</code>).</p>
+              <p class="muted">Conecte qualquer LLM ou cliente compatível via protocolo MCP padrão (<code>stdio</code> local) ou HTTP JSON-RPC 2.0 (<code>POST /mcp</code>).</p>
             </div>
           </div>
 
           <div class="active-pair-grid">
             <div class="card">
               <div class="card-head">
-                <h3>Configuração Claude Desktop / Code (stdio)</h3>
-                <a class="ext-dl-btn" href="https://claude.ai/download" target="_blank" rel="noopener noreferrer" title="Baixar Claude Desktop">↗ Baixar</a>
+                <h3>MCP Local (stdio)</h3>
+                <a class="ext-dl-btn" href="https://modelcontextprotocol.io/" target="_blank" rel="noopener noreferrer" title="Documentação oficial MCP">↗ Spec MCP</a>
               </div>
-              <pre id="mcpClaudeConfig" class="json-area mono"></pre>
+              <pre id="mcpStdioConfig" class="json-area mono"></pre>
             </div>
             <div class="card">
               <div class="card-head">
-                <h3>Configuração Gemini CLI &amp; HTTP Endpoint</h3>
-                <a class="ext-dl-btn" href="https://github.com/google-gemini/gemini-cli" target="_blank" rel="noopener noreferrer" title="Baixar Gemini CLI">↗ Baixar</a>
+                <h3>MCP Remoto / Geral (HTTP JSON-RPC 2.0)</h3>
               </div>
-              <pre id="mcpGeminiConfig" class="json-area mono"></pre>
+              <pre id="mcpHttpConfig" class="json-area mono"></pre>
             </div>
           </div>
 

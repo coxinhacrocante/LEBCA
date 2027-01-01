@@ -15,6 +15,8 @@
     debugMode: false,
     visionFeedMode: 1,
     visionPaused: false,
+    visionRecording: false,
+    recordedFrames: [],
     liveState: { phase: "idle", activeCursor: null, lastTick: null, selectedStepId: null },
   };
 
@@ -518,7 +520,7 @@
         alert(`Erro ao gerar plano (${provider}): ${err.message}`);
       }
     });
-    document.getElementById("refreshVisionBtn").addEventListener("click", loadVisionSnapshot);
+    document.getElementById("recordVisionBtn").addEventListener("click", toggleVisionRecording);
     document.getElementById("decideVisionBtn").addEventListener("click", decideVision);
     document.getElementById("visionFeedModeSlider").addEventListener("input", (e) => {
       state.visionFeedMode = parseInt(e.target.value, 10);
@@ -727,13 +729,15 @@
       simWrap.classList.toggle("hidden", !state.debugMode);
       if (!state.debugMode) simChk.checked = false;
     }
+    const decBtn = document.getElementById("decideVisionBtn");
+    if (decBtn) decBtn.classList.toggle("hidden", !state.debugMode);
 
     const llmSel = document.getElementById("llmProviderSelect");
     const hasDebugLlm = Array.from(llmSel.options).some((o) => o.value === "local_template");
     if (state.debugMode && !hasDebugLlm) {
       const opt = document.createElement("option");
       opt.value = "local_template";
-      opt.textContent = "Parser Heurístico Offline (Debug)";
+      opt.textContent = "Simulador sem LLM — Parser Heurístico (Debug)";
       llmSel.appendChild(opt);
     } else if (!state.debugMode && hasDebugLlm) {
       if (llmSel.value === "local_template") llmSel.value = "openai";
@@ -747,7 +751,7 @@
     if (state.debugMode && !hasSimOpt) {
       const opt = document.createElement("option");
       opt.value = "simulated";
-      opt.textContent = "Simulador Offline (Debug)";
+      opt.textContent = "Simulador de Navegador Offline (Debug)";
       techSel.appendChild(opt);
     } else if (!state.debugMode && hasSimOpt) {
       if (techSel.value === "simulated") {
@@ -873,8 +877,10 @@
           selectedStepId: nextCur?.step_id || state.liveState.selectedStepId,
         };
         renderCurrentWorkspace(msg.dom || null);
-        if (state.visionFeedMode === 2 && !state.visionPaused) {
-          loadVisionSnapshot();
+        if ((state.visionFeedMode === 2 || state.visionRecording) && !state.visionPaused) {
+          const cap = `Passo #${msg.iteration} — ${msg.action} (${(msg.confidence * 100).toFixed(0)}%)`;
+          const sub = msg.dom?.url || msg.env_result || "";
+          loadVisionSnapshot(cap, sub);
         }
       } else if (msg.type === "complete" || msg.type === "escalated" || msg.type === "stopped" || msg.type === "error") {
         es.close();
@@ -891,10 +897,70 @@
     };
   }
 
-  async function loadVisionSnapshot() {
+  async function loadVisionSnapshot(caption = "Captura da tela", subtitle = "") {
     const obs = await api("/api/vision/snapshot");
     document.getElementById("visionSomImg").src = `data:image/png;base64,${obs.image_png_b64}`;
     document.getElementById("visionDecisionMeta").textContent = `${obs.source} (${obs.width}x${obs.height}) • ${obs.elements.length} caixas Set-of-Mark`;
+    if (state.visionRecording && !state.visionPaused) {
+      state.recordedFrames.push({
+        image_png_b64: obs.image_png_b64,
+        caption,
+        subtitle,
+        timestamp: new Date().toLocaleTimeString(),
+      });
+      const btn = document.getElementById("recordVisionBtn");
+      if (btn) btn.textContent = `Parar Captura (${state.recordedFrames.length})`;
+    }
+  }
+
+  async function toggleVisionRecording() {
+    const btn = document.getElementById("recordVisionBtn");
+    const metaEl = document.getElementById("visionDecisionMeta");
+    if (!state.visionRecording) {
+      state.visionRecording = true;
+      state.recordedFrames = [];
+      btn.classList.remove("btn-primary");
+      btn.classList.add("btn-ghost", "btn-recording");
+      btn.textContent = "Parar Captura (0)";
+      await loadVisionSnapshot("Início da captura", state.currentSnapshot?.title || "Sessão LEBCA");
+      return;
+    }
+
+    state.visionRecording = false;
+    btn.classList.remove("btn-ghost", "btn-recording");
+    btn.classList.add("btn-primary");
+    btn.textContent = "Capturar (.pptx)";
+
+    if (!state.recordedFrames.length) {
+      metaEl.textContent = "Nenhum frame capturado.";
+      return;
+    }
+    const count = state.recordedFrames.length;
+    metaEl.textContent = `Gerando PowerPoint (.pptx) com ${count} frame(s)...`;
+    try {
+      const resp = await fetch("/api/vision/export-pptx", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: state.currentSnapshot?.title || "LEBCA — Captura de Frames",
+          frames: state.recordedFrames,
+        }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      a.href = url;
+      a.download = `lebca_captura_${stamp}.pptx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      metaEl.textContent = `✓ PowerPoint salvo com ${count} frame(s) (.pptx)!`;
+    } catch (err) {
+      metaEl.textContent = `Erro ao gerar .pptx: ${err.message}`;
+    }
   }
 
   async function decideVision() {
@@ -919,12 +985,8 @@
 
   async function loadMcpTab() {
     const [cfg, proto] = await Promise.all([api("/api/mcp/config"), api("/api/llm/protocol")]);
-    document.getElementById("mcpClaudeConfig").textContent = JSON.stringify(cfg.configs.claude_desktop_stdio, null, 2);
-    document.getElementById("mcpGeminiConfig").textContent = JSON.stringify(
-      { gemini_cli_stdio: cfg.configs.gemini_cli_stdio, http_endpoint: cfg.configs.http_jsonrpc_endpoint },
-      null,
-      2
-    );
+    document.getElementById("mcpStdioConfig").textContent = JSON.stringify(cfg.configs.mcp_stdio, null, 2);
+    document.getElementById("mcpHttpConfig").textContent = JSON.stringify(cfg.configs.mcp_http, null, 2);
     document.getElementById("mcpProtocolPrompt").textContent = proto.system2_prompt;
     const sel = document.getElementById("mcpToolSelect");
     if (!sel.options.length) {

@@ -19,7 +19,7 @@ from typing import Any
 
 import psutil
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -33,6 +33,7 @@ from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_plan_with_llm
 from .mcp_server import LEBCAMCPServer, MCP_TOOLS, generate_mcp_client_configs
 from .perception import create_browser_adapter, detect_browser_capabilities, validate_browser_config
 from .plan_store import PlanStore, build_live_wikipedia_mission_plan, build_nutrients_demo_plan
+from .pptx_export import build_frames_pptx
 from .selector import apply_selection_and_cleanup
 from .system1 import DeterministicSimEngine, load_active_vision_engine, load_text_engine
 from .vision_adapter import DesktopVisionAdapter
@@ -89,6 +90,18 @@ class LLMPlanRequest(BaseModel):
 class VisionDecideRequest(BaseModel):
     instructions: str = "Select the Wikipedia link to read about the topic"
     engine: str = "simulated"  # "simulated" | "laya_vision_onnx"
+
+
+class CapturedFrame(BaseModel):
+    image_png_b64: str
+    caption: str = ""
+    subtitle: str = ""
+    timestamp: str = ""
+
+
+class ExportPptxRequest(BaseModel):
+    title: str = "LEBCA — Captura de Frames"
+    frames: list[CapturedFrame] = Field(min_length=1)
 
 
 @dataclass
@@ -721,5 +734,17 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
             "engine": out.engine_name,
             "observation": obs.to_dict(),
         }
+
+    @app.post("/api/vision/export-pptx")
+    def api_vision_export_pptx(body: ExportPptxRequest) -> Response:
+        try:
+            pptx_bytes = build_frames_pptx([f.model_dump() for f in body.frames], deck_title=body.title)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return Response(
+            content=pptx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            headers={"Content-Disposition": 'attachment; filename="lebca_captura.pptx"'},
+        )
 
     return app

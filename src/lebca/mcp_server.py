@@ -98,11 +98,11 @@ def generate_mcp_client_configs(
     workspace_root: Path | str = ".",
     http_url: str = "http://192.168.1.116:8765/mcp",
 ) -> dict[str, Any]:
-    """Generate ready-to-copy MCP configuration snippets for Claude and Gemini CLI."""
+    """Generate brand-agnostic MCP configuration snippets (stdio and HTTP JSON-RPC 2.0)."""
     root = Path(workspace_root).resolve()
     py_exe = str(root / ".venv" / "bin" / "python")
     return {
-        "claude_desktop_stdio": {
+        "mcp_stdio": {
             "mcpServers": {
                 "lebca": {
                     "command": py_exe,
@@ -111,15 +111,15 @@ def generate_mcp_client_configs(
                 }
             }
         },
-        "gemini_cli_stdio": {
-            "mcpServers": {
-                "lebca": {
-                    "command": py_exe,
-                    "args": ["-m", "lebca", "mcp"],
-                }
-            }
+        "mcp_http": {
+            "endpoint": http_url,
+            "transport": "HTTP JSON-RPC 2.0",
+            "example_request": {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/list",
+            },
         },
-        "http_jsonrpc_endpoint": http_url,
     }
 
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +16,9 @@ import matplotlib.pyplot as plt
 from lebca.benchmark import BatchMetric, BenchmarkResult
 from lebca.charts import build_matplotlib_figures
 from lebca.llm_protocol import generate_plan_with_llm
+from lebca.pptx_export import build_frames_pptx
 from lebca.server import create_app
+from lebca.vision_adapter import DesktopVisionAdapter
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[float, float, float]:
@@ -144,6 +148,12 @@ def test_ui_labels_debug_hiding_and_vendor_chartjs(tmp_path: Path) -> None:
         "llmProviderLink",
         "planNavTechLink",
         "planBrowserLink",
+        "Simulador sem Modelo de Decisões (Debug)",
+        "recordVisionBtn",
+        "MCP Local (stdio)",
+        "MCP Remoto / Geral (HTTP JSON-RPC 2.0)",
+        "mcpStdioConfig",
+        "mcpHttpConfig",
     ):
         assert expected in html_txt
     for removed in (
@@ -154,8 +164,15 @@ def test_ui_labels_debug_hiding_and_vendor_chartjs(tmp_path: Path) -> None:
         "planHeadlessLabel",
         "APIs de LLM na nuvem",
         "Gerador System 2 (Linguagem Natural",
+        "Simulador sem IA (Debug)",
+        "Claude Desktop",
+        "Gemini CLI",
     ):
         assert removed not in html_txt
+
+    mcp_cfg = client.get("/api/mcp/config").json()["configs"]
+    assert "mcp_stdio" in mcp_cfg
+    assert "mcp_http" in mcp_cfg
 
     st = client.get("/api/status").json()
     for k in ("cpu_percent", "ram_used_mb", "ram_total_mb", "vram_total_mb", "vram_used_mb", "cpu_temp_c"):
@@ -211,3 +228,26 @@ def test_llm_protocol_ollama_and_lmstudio_mock(monkeypatch: Any) -> None:
     r_lm = generate_plan_with_llm("Pesquise sobre Merom", provider="lmstudio")
     assert r_lm["provider"] == "lmstudio"
     assert calls[-1]["url"] == "http://127.0.0.1:1234/v1/chat/completions"
+
+
+def test_pptx_frame_export_and_endpoint(tmp_path: Path) -> None:
+    obs = DesktopVisionAdapter().capture(prefer_real=False)
+    frames = [
+        {"image_png_b64": obs.image_png_b64, "caption": "Frame 1 & Teste", "subtitle": "https://example.com?a=1&b=2", "timestamp": "15:10:00"},
+        {"image_png_b64": obs.image_png_b64, "caption": "Frame 2", "subtitle": "Concluído", "timestamp": "15:10:02"},
+    ]
+    pptx_bytes = build_frames_pptx(frames, deck_title="Teste PPTX")
+    assert pptx_bytes.startswith(b"PK\x03\x04")
+    with zipfile.ZipFile(io.BytesIO(pptx_bytes), "r") as zf:
+        names = set(zf.namelist())
+        for expected in ("[Content_Types].xml", "ppt/presentation.xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml", "ppt/media/image1.png", "ppt/media/image2.png"):
+            assert expected in names
+
+    ws = tmp_path / "ws"
+    (ws / "data").mkdir(parents=True)
+    shutil.copy("data/models_catalog.json", ws / "data" / "models_catalog.json")
+    client = TestClient(create_app(ws))
+    resp = client.post("/api/vision/export-pptx", json={"title": "Deck Teste", "frames": frames})
+    assert resp.status_code == 200
+    assert "presentationml" in resp.headers["content-type"]
+    assert resp.content.startswith(b"PK\x03\x04")
