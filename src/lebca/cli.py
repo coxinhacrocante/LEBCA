@@ -336,6 +336,33 @@ def _cmd_app(args: argparse.Namespace) -> int:
     )
 
 
+def _cmd_plan(args: argparse.Namespace) -> int:
+    from .agent_loop import AgentRunner
+    from .perception import SimulatedBrowserAdapter
+    from .plan_store import PlanStore, build_nutrients_demo_plan
+    from .system1 import DeterministicSimEngine, load_active_text_engine
+
+    store = PlanStore("data/lebca_plans.db")
+    obj_id = store.create_plan_from_dict(build_nutrients_demo_plan())
+    engine = load_active_text_engine(".") if args.engine == "laya_onnx" else DeterministicSimEngine()
+    adapter = SimulatedBrowserAdapter()
+    runner = AgentRunner(store=store, engine=engine, adapter=adapter, memory_window=args.memory_window)
+    console.print(f"[bold cyan]Executando plano {obj_id}[/bold cyan] (engine={engine.engine_name}, mem_window={args.memory_window})...")
+    res = runner.run(
+        obj_id,
+        on_event=lambda ev: console.print(
+            f"  [dim]#{ev.get('iteration')}[/dim] {ev.get('action')} "
+            f"(conf={ev.get('confidence')}, {ev.get('latency_ms')}ms) -> {ev.get('env_result')}"
+        )
+        if ev.get("type") == "step_tick"
+        else None,
+    )
+    console.print(f"\n[bold green]Status final:[/bold green] {res['status']} em {res['iterations']} iterações")
+    if res["snapshot"].get("final_answer"):
+        console.print(Panel(res["snapshot"]["final_answer"], title="Resposta Consolidada", border_style="green"))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="lebca", description="LEBCA Phase 1+2: Profiler, Downloader, Benchmark e Seleção")
     p.add_argument("--catalog", default="data/models_catalog.json")
@@ -398,6 +425,12 @@ def build_parser() -> argparse.ArgumentParser:
     papp.add_argument("--width", type=int, default=1280)
     papp.add_argument("--height", type=int, default=820)
     papp.set_defaults(func=_cmd_app)
+
+    pplan = sub.add_parser("plan", help="Executa o motor hierárquico em 3 níveis (Fase 3)")
+    pplan.add_argument("preset", choices=["demo"], help="Plano a executar")
+    pplan.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
+    pplan.add_argument("--memory-window", type=int, default=30)
+    pplan.set_defaults(func=_cmd_plan)
 
     return p
 

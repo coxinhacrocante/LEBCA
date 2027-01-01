@@ -9,6 +9,7 @@
     currentRunId: null,
     currentReportData: null,
     cacheEntries: [],
+    currentObjectiveId: null,
   };
 
   async function api(url, opts = {}) {
@@ -29,6 +30,7 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     if (tabName === "models") loadModelsAndCache();
     if (tabName === "benchmark" && !state.currentReportData) loadReports();
+    if (tabName === "agent") loadPlans();
   }
 
   function toggleTheme() {
@@ -394,6 +396,36 @@
       }
     });
 
+    // Phase 3 Agent Tab
+    document.getElementById("createDemoPlanBtn").addEventListener("click", async () => {
+      const created = await api("/api/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preset: "nutrients" }),
+      });
+      await loadPlans(created.objective_id);
+    });
+    document.getElementById("toggleJsonPlanBtn").addEventListener("click", () => {
+      document.getElementById("jsonPlanDrawer").classList.toggle("hidden");
+    });
+    document.getElementById("submitJsonPlanBtn").addEventListener("click", async () => {
+      const plan = JSON.parse(document.getElementById("jsonPlanInput").value);
+      const created = await api("/api/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      document.getElementById("jsonPlanDrawer").classList.add("hidden");
+      await loadPlans(created.objective_id);
+    });
+    document.getElementById("planSelector").addEventListener("change", (e) => loadPlanDetail(e.target.value));
+    document.getElementById("runPlanBtn").addEventListener("click", runCurrentPlan);
+    document.getElementById("stopPlanBtn").addEventListener("click", async () => {
+      if (state.currentObjectiveId) {
+        await api(`/api/plans/${state.currentObjectiveId}/stop`, { method: "POST" });
+      }
+    });
+
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey && e.key >= "1" && e.key <= "4") {
         e.preventDefault();
@@ -403,6 +435,93 @@
         toggleTheme();
       }
     });
+  }
+
+  async function loadPlans(preferId = null) {
+    const { plans } = await api("/api/plans");
+    const sel = document.getElementById("planSelector");
+    sel.innerHTML = plans.map((p) => `<option value="${p.id}">${p.title.slice(0, 44)} (${p.steps_done}/${p.steps_total})</option>`).join("");
+    const target = preferId || plans[0]?.id || null;
+    if (target) {
+      sel.value = target;
+      await loadPlanDetail(target);
+    } else {
+      document.getElementById("planTreeHost").innerHTML = '<div class="muted small">Clique em "+ Demo Nutrientes (N:N)" para criar o primeiro plano.</div>';
+    }
+  }
+
+  async function loadPlanDetail(objId) {
+    const w = parseInt(document.getElementById("planMemWindow").value, 10) || 30;
+    const snap = await api(`/api/plans/${objId}?memory_window=${w}`);
+    state.currentObjectiveId = objId;
+    renderPlanSnapshot(snap);
+  }
+
+  function renderPlanSnapshot(snap, dom = null) {
+    document.getElementById("planStatusBadge").textContent = snap.status.toUpperCase();
+    document.getElementById("planTreeHost").innerHTML = (snap.steps || []).map((s) => {
+      const linksHtml = (s.micro_links || []).map((l) => `
+        <div class="small muted" style="margin-top:4px">Playbook N:N: <span class="mono">${l.micro_id}</span> (${l.status})</div>
+        <div class="substep-list">
+          ${l.substeps.map((sub) => `<div class="substep-item ${sub.done ? "done" : ""}">${sub.done ? "✓" : "○"} ${sub.label}</div>`).join("")}
+        </div>
+      `).join("");
+      const outHtml = s.collected_output ? `<div class="small muted" style="margin-top:6px">Coletado: ${s.collected_output.slice(0, 120)}...</div>` : "";
+      return `
+        <div class="step-box ${s.status === "done" ? "done" : ""}">
+          <div class="step-head"><strong>${s.status === "done" ? "✓" : "○"} ${s.title}</strong><span class="badge badge-bits">${s.status}</span></div>
+          ${linksHtml}
+          ${outHtml}
+        </div>
+      `;
+    }).join("");
+
+    const decs = snap.recent_decisions || [];
+    document.getElementById("agentLogCount").textContent = `${decs.length} entradas`;
+    const logEl = document.getElementById("agentDecisionLog");
+    logEl.innerHTML = decs.map((d) => `<div>#${d.iteration} <strong>${d.chosen_action}</strong> (${(d.confidence * 100).toFixed(0)}% | ${d.latency_ms}ms) → ${d.env_result}</div>`).join("");
+    logEl.scrollTop = logEl.scrollHeight;
+
+    if (dom) {
+      document.getElementById("agentDomUrl").textContent = dom.url || "about:blank";
+      document.getElementById("agentDomTabs").innerHTML = (dom.tabs || []).map((t, i) => `<span class="chip ${i === dom.active_tab_index ? "active" : ""}">${t}</span>`).join("");
+      document.getElementById("agentDomElements").innerHTML = (dom.elements || []).map((e) => `<span class="badge badge-bits">[${e.id}] ${e.text}</span>`).join("");
+    }
+
+    const finCard = document.getElementById("planFinalCard");
+    if (snap.final_answer) {
+      finCard.classList.remove("hidden");
+      document.getElementById("planFinalAnswer").textContent = snap.final_answer;
+    } else {
+      finCard.classList.add("hidden");
+    }
+  }
+
+  async function runCurrentPlan() {
+    if (!state.currentObjectiveId) {
+      const created = await api("/api/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preset: "nutrients" }),
+      });
+      await loadPlans(created.objective_id);
+    }
+    const engine = document.getElementById("planEngineSelect").value;
+    const mem = parseInt(document.getElementById("planMemWindow").value, 10) || 30;
+    const { job_id } = await api(`/api/plans/${state.currentObjectiveId}/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ engine, adapter: "simulated", memory_window: mem }),
+    });
+    const es = new EventSource(`/api/plans/events/${job_id}`);
+    es.onmessage = async (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.snapshot) renderPlanSnapshot(msg.snapshot, msg.dom || null);
+      if (msg.type === "complete" || msg.type === "escalated" || msg.type === "stopped" || msg.type === "error") {
+        es.close();
+        await loadPlans(state.currentObjectiveId);
+      }
+    };
   }
 
   async function init() {

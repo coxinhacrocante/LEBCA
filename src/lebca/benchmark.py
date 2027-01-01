@@ -103,6 +103,8 @@ def _build_text_tokens(model_dir: Path, batch_size: int, seq_len: int = 96) -> t
             from tokenizers import Tokenizer
 
             tok = Tokenizer.from_file(str(tok_path))
+            if hasattr(tok, "compile"):
+                tok = tok.compile()
             enc = tok.encode(DEFAULT_TEXT_STATE)
             ids = enc.ids[:seq_len]
             if len(ids) < seq_len:

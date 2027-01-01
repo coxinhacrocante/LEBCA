@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lebca"
-version = "0.3.0"
+version = "0.4.0"
 description = "LEBCA - Local Execution & Browser/Computer Agent (System 1 + System 2)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -36,6 +36,9 @@ desktop = [
     "fastapi>=0.110.0",
     "uvicorn>=0.27.0",
     "pywebview>=5.0.0",
+]
+browser = [
+    "playwright>=1.48.0",
 ]
 dev = [
     "pytest>=8.0.0",

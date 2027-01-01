@@ -41,3 +41,6 @@ reports/
 *.bin
 *.pt
 config/active_models.json
+data/*.db
+data/*.db-wal
+data/*.db-shm

@@ -321,32 +321,76 @@
           </div>
         </section>
 
-        <!-- TAB 4: AGENTE & PLANO (FASE 3/4) -->
+        <!-- TAB 4: AGENTE & PLANO (FASE 3) -->
         <section class="tab-panel" id="tab-agent">
           <div class="page-head">
             <div>
-              <h1>Agente Dual-System &amp; Plano Hierárquico (Fase 3 / 4)</h1>
-              <p class="muted">Estrutura pronta para conectar o executor System 1 local ao planejador LLM System 2 e servidor MCP.</p>
+              <h1>Agente Dual-System &amp; Plano Hierárquico</h1>
+              <p class="muted">Motor relacional em 3 níveis (SQLite + JSON) com loop recursivo, checkmarks granulares e memória deslizante.</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn btn-ghost" id="createDemoPlanBtn">+ Demo Nutrientes (N:N)</button>
+              <button class="btn btn-ghost" id="toggleJsonPlanBtn">+ Plano JSON</button>
+              <button class="btn btn-ghost danger-text" id="stopPlanBtn">Parar</button>
+              <button class="btn btn-primary" id="runPlanBtn">Executar Loop</button>
             </div>
           </div>
 
-          <div class="agent-preview-grid">
-            <div class="card">
-              <h3>Hierarquia em 3 Níveis (SQLite + JSON)</h3>
-              <div class="tree-preview">
-                <div class="tree-node level-1"><strong>1. Objective:</strong> Pesquisar tópico em múltiplas abas e consolidar</div>
-                <div class="tree-node level-2"><strong>2. Step (1:N):</strong> Subtópico A • Subtópico B • Subtópico C</div>
-                <div class="tree-node level-3"><strong>3. MicroInstruction (N:N):</strong> Playbook reutilizável (Google → Wikipedia → Extrair → Salvar → Nova Aba)</div>
-              </div>
+          <div class="card bench-config">
+            <label>Plano Ativo
+              <select id="planSelector" class="select-input"></select>
+            </label>
+            <label>Motor System 1
+              <select id="planEngineSelect">
+                <option value="simulated">Simulador Rápido (~1 ms)</option>
+                <option value="laya_onnx">Laya ONNX Real (Ativo)</option>
+              </select>
+            </label>
+            <label>Memória Deslizante (N)
+              <input type="number" id="planMemWindow" value="30" min="5" max="100">
+            </label>
+            <div class="muted small">Modelos: <span class="mono" id="agentTextModel">—</span> • <span class="mono" id="agentVisionModel">—</span></div>
+          </div>
+
+          <div class="card hidden" id="jsonPlanDrawer">
+            <div class="card-head">
+              <h3>Criar Plano Personalizado (JSON 3 Níveis)</h3>
+              <button class="btn btn-primary" id="submitJsonPlanBtn">Salvar Plano</button>
             </div>
+            <textarea id="jsonPlanInput" rows="7" class="json-area mono" placeholder='{"title":"...","micro_instructions":[...],"steps":[...]}'></textarea>
+          </div>
+
+          <div class="agent-workspace-grid">
             <div class="card">
-              <h3>Loop Recursivo &amp; Ponte MCP</h3>
-              <ul class="clean-list">
-                <li><strong>Memória Deslizante:</strong> últimas 20–100 decisões reinjetadas no estado do System 1.</li>
-                <li><strong>Modo Rápido:</strong> Playwright / Accessibility Tree → Laya Texto/DOM (<span class="mono" id="agentTextModel">—</span>).</li>
-                <li><strong>Modo Universal:</strong> Screenshot + Set-of-Mark → Laya Visão (<span class="mono" id="agentVisionModel">—</span>).</li>
-                <li><strong>Bidirecional:</strong> API OpenAI/Claude/Gemini + Servidor MCP local.</li>
-              </ul>
+              <div class="card-head">
+                <h3>Árvore Hierárquica (Objetivo → Passos → Micro-instruções)</h3>
+                <span class="badge badge-ok" id="planStatusBadge">—</span>
+              </div>
+              <div id="planTreeHost" class="plan-tree"></div>
+            </div>
+
+            <div class="agent-right-col">
+              <div class="card">
+                <div class="card-head">
+                  <h3>Navegador / DOM Atual</h3>
+                  <span class="mono small muted" id="agentDomUrl">about:blank</span>
+                </div>
+                <div id="agentDomTabs" class="chip-row" style="margin-bottom:8px"></div>
+                <div id="agentDomElements" class="chip-row"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <h3>Memória Deslizante (Últimas Decisões)</h3>
+                  <span class="mono small muted" id="agentLogCount">0 entradas</span>
+                </div>
+                <div id="agentDecisionLog" class="live-log mono" style="max-height:220px"></div>
+              </div>
+
+              <div class="card hidden" id="planFinalCard">
+                <div class="card-head"><h3>Resposta Consolidada / Status</h3></div>
+                <pre id="planFinalAnswer" class="final-answer"></pre>
+              </div>
             </div>
           </div>
         </section>

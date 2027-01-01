@@ -20,12 +20,16 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .agent_loop import AgentRunner
 from .benchmark import BatchMetric, BenchmarkResult, run_candidate_benchmark, save_benchmark_run
 from .catalog import Candidate, expand_and_filter_candidates, load_catalog
 from .charts import generate_charts_and_report
 from .downloader import delete_candidate_cache, download_candidate, list_cached_candidates
 from .hardware import HardwareProfile, detect_hardware, simulate_hardware
+from .perception import PlaywrightBrowserAdapter, SimulatedBrowserAdapter
+from .plan_store import PlanStore, build_nutrients_demo_plan
 from .selector import apply_selection_and_cleanup
+from .system1 import DeterministicSimEngine, load_active_text_engine
 
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -48,6 +52,18 @@ class SelectModelsRequest(BaseModel):
     vision_candidate_id: str | None = None
     run_id: str | None = None
     cleanup_unselected: bool = False
+
+
+class PlanCreateRequest(BaseModel):
+    preset: str | None = None
+    plan: dict[str, Any] | None = None
+
+
+class PlanRunRequest(BaseModel):
+    engine: str = "simulated"  # "simulated" | "laya_onnx"
+    adapter: str = "simulated"  # "simulated" | "playwright"
+    memory_window: int = Field(default=30, ge=5, le=100)
+    max_iterations: int = Field(default=40, ge=1, le=200)
 
 
 @dataclass
@@ -396,5 +412,118 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
         safe_cid = _validate_segment(candidate_id, "candidate_id")
         freed = delete_candidate_cache(safe_cid, cache_dir)
         return {"candidate_id": safe_cid, "freed_mb": freed}
+
+    # --- Phase 3: 3-Level Plans & Recursive Loop ---
+    plan_store = PlanStore(root / "data" / "lebca_plans.db")
+    plan_jobs: dict[str, dict[str, Any]] = {}
+
+    @app.get("/api/plans")
+    def api_plans_list() -> dict[str, Any]:
+        return {"plans": plan_store.list_objectives()}
+
+    @app.post("/api/plans")
+    def api_plans_create(body: PlanCreateRequest) -> dict[str, Any]:
+        if body.preset == "nutrients" or (body.plan is None and body.preset is None):
+            plan_dict = build_nutrients_demo_plan()
+        elif body.plan is not None:
+            plan_dict = body.plan
+        else:
+            raise HTTPException(status_code=400, detail="Preset desconhecido ou plano ausente")
+        obj_id = plan_store.create_plan_from_dict(plan_dict)
+        return {"objective_id": obj_id, "snapshot": plan_store.get_plan_snapshot(obj_id)}
+
+    @app.get("/api/plans/{objective_id}")
+    def api_plan_get(objective_id: str, memory_window: int = 30) -> dict[str, Any]:
+        safe_id = _validate_segment(objective_id, "objective_id")
+        try:
+            return plan_store.get_plan_snapshot(safe_id, memory_window=memory_window)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Plano não encontrado")
+
+    @app.delete("/api/plans/{objective_id}")
+    def api_plan_delete(objective_id: str) -> dict[str, Any]:
+        safe_id = _validate_segment(objective_id, "objective_id")
+        deleted = plan_store.delete_objective(safe_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Plano não encontrado")
+        return {"deleted": True, "objective_id": safe_id}
+
+    @app.post("/api/plans/{objective_id}/run")
+    def api_plan_run(objective_id: str, body: PlanRunRequest) -> dict[str, Any]:
+        safe_id = _validate_segment(objective_id, "objective_id")
+        try:
+            plan_store.get_plan_snapshot(safe_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Plano não encontrado")
+
+        active = next((j for j in plan_jobs.values() if j["objective_id"] == safe_id and j["status"] == "running"), None)
+        if active:
+            raise HTTPException(status_code=409, detail=f"Plano já em execução ({active['job_id']})")
+
+        job_id = uuid.uuid4().hex[:10]
+        stop_ev = threading.Event()
+        job_state: dict[str, Any] = {
+            "job_id": job_id,
+            "objective_id": safe_id,
+            "status": "running",
+            "stop_event": stop_ev,
+            "events": [],
+        }
+        plan_jobs[job_id] = job_state
+
+        def _worker() -> None:
+            adapter = PlaywrightBrowserAdapter() if body.adapter == "playwright" else SimulatedBrowserAdapter()
+            try:
+                engine = load_active_text_engine(root) if body.engine == "laya_onnx" else DeterministicSimEngine()
+                runner = AgentRunner(
+                    store=plan_store,
+                    engine=engine,
+                    adapter=adapter,
+                    memory_window=body.memory_window,
+                    max_iterations=body.max_iterations,
+                )
+                res = runner.run(
+                    safe_id,
+                    stop_event=stop_ev,
+                    on_event=lambda ev: job_state["events"].append(ev),
+                )
+                job_state["status"] = res["status"]
+            except Exception as exc:
+                job_state["status"] = "error"
+                job_state["events"].append({"type": "error", "message": str(exc)})
+            finally:
+                adapter.close()
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return {"job_id": job_id, "objective_id": safe_id}
+
+    @app.post("/api/plans/{objective_id}/stop")
+    def api_plan_stop(objective_id: str) -> dict[str, Any]:
+        safe_id = _validate_segment(objective_id, "objective_id")
+        stopped = False
+        for j in plan_jobs.values():
+            if j["objective_id"] == safe_id and j["status"] == "running":
+                j["stop_event"].set()
+                stopped = True
+        return {"stopped": stopped, "objective_id": safe_id}
+
+    @app.get("/api/plans/events/{job_id}")
+    async def api_plan_events(job_id: str) -> StreamingResponse:
+        job = plan_jobs.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job de plano não encontrado")
+
+        async def _stream():
+            cursor = 0
+            while True:
+                while cursor < len(job["events"]):
+                    ev = job["events"][cursor]
+                    cursor += 1
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                if job["status"] != "running" and cursor >= len(job["events"]):
+                    break
+                await asyncio.sleep(0.2)
+
+        return StreamingResponse(_stream(), media_type="text/event-stream")
 
     return app
