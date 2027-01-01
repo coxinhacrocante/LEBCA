@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lebca"
+version = "0.2.0"
+description = "LEBCA - Local Execution & Browser/Computer Agent (System 1 + System 2)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "huggingface-hub>=0.25.0",
+    "psutil>=5.9.0",
+    "rich>=13.7.0",
+    "numpy>=1.26.0",
+    "matplotlib>=3.8.0",
+    "pillow>=10.0.0",
+    "tokenizers>=0.19.0",
+]
+
+[project.optional-dependencies]
+onnx = [
+    "onnxruntime>=1.18.0",
+]
+torch = [
+    "laya>=0.7.0",
+    "torch>=2.2.0",
+    "transformers>=4.48.0",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+lebca = "lebca.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

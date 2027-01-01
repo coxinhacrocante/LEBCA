@@ -84,3 +84,11 @@ Quando o usuário inicializar o aplicativo pela primeira vez:
 2. A **Árvore de Decisão** consulta `data/models_catalog.json` e escolhe os candidatos (ex.: `laya-multilingual` INT8 ONNX + `laya-browser-agent-base`).
 3. O **HF Downloader** usa `huggingface_hub` (`hf_hub_download` / `snapshot_download`) com `allow_patterns` seletivo para baixar **apenas** os arquivos da quantização escolhida (evitando baixar gigabytes de checkpoints FP32 desnecessários), salvando no cache local com retomada automática e validação de hash.
 4. O **Motor de Benchmark** testa os candidatos baixados na máquina real e fixa o vencedor no perfil local.
+
+---
+
+## 6. Repositórios Adicionais Verificados via API do Hugging Face (`data/models_catalog.json` v2.0.0)
+
+Além dos modelos base listados acima, o catálogo JSON em `data/models_catalog.json` inclui todos os checkpoints verificados diretamente via API do Hugging Face com tamanhos exatos e `allow_patterns` seletivos:
+- **Texto / Browser ONNX & GGUF:** `AdhyanshVerma/browser-laya-onnx` (INT8/FP32 ~310 MB, MIT), `ggml-org/Laya-GGUF` (`Q8_0` ~429 MB / `BF16` ~805 MB), `mys/laya-multilingual-GGUF` (`Q8_0` ~345 MB / `UD_Q4_K_M` ~500 MB), `mys/laya-typed-decisions-GGUF`, `sahilchachra/Laya-TypedDecisions-MXFP8` (~392 MB) e `MXFP4` (~204 MB), `cklxx/laya-browser` (~614 MB).
+- **Visão ONNX & GGUF:** `itcast666/laya-vision-onnx` (`vision.onnx` + `text_head.onnx`, ~910 MB), `NikhilKanta/vision_laya` (`vision_laya_f16.gguf` ~984 MB), `bartowski/Cloudflare_clef-flash-GGUF` (`Q2_K` ~4,88 GB / `Q4_K_M` ~6,64 GB com `mmproj`), `ggml-org/Clef-Flash-GGUF` (`Q8_0` ~9,81 GB com `mmproj`).

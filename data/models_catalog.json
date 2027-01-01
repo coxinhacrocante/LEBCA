@@ -1,224 +1,391 @@
 {
-  "catalog_version": "1.0.0",
+  "catalog_version": "2.0.0",
   "updated_at": "2027-01-01",
   "models": [
-    {
-      "id": "laya-browser-agent-base",
-      "name": "Laya Browser Agent Base",
-      "hf_repo": "knpatil/laya-browser-agent-base",
-      "family": "laya",
-      "category": "system1_text_dom",
-      "modalities": ["text", "dom"],
-      "parameters_m": 164,
-      "architecture": "ModernBERT-base (distilled)",
-      "license": "Apache-2.0",
-      "commercial_ok": true,
-      "license_notes": "Permissive open-source license suitable for commercial products.",
-      "supports_batch_decisions": true,
-      "quantizations": [
-        {
-          "precision": "FP32",
-          "format": "safetensors",
-          "size_mb": 656,
-          "min_ram_gb": 2,
-          "min_vram_gb": 0,
-          "recommended_backend": "pytorch_cpu",
-          "hf_quant_repo": "knpatil/laya-browser-agent-base",
-          "notes": "Full precision reference weights."
-        },
-        {
-          "precision": "FP16",
-          "format": "safetensors",
-          "size_mb": 328,
-          "min_ram_gb": 2,
-          "min_vram_gb": 1,
-          "recommended_backend": "pytorch_gpu_or_webgpu",
-          "hf_quant_repo": "knpatil/laya-browser-agent-base",
-          "notes": "Use on GPU/WebGPU; avoid FP16 on CPUs without native FP16."
-        },
-        {
-          "precision": "INT8",
-          "format": "onnx",
-          "size_mb": 185,
-          "min_ram_gb": 2,
-          "min_vram_gb": 0,
-          "recommended_backend": "onnxruntime_cpu",
-          "hf_quant_repo": "knpatil/laya-browser-agent-base",
-          "notes": "Smallest footprint for low-RAM CPUs and fast DOM action classification (<30ms target)."
-        }
-      ]
-    },
     {
       "id": "laya-multilingual",
       "name": "Laya Multilingual",
       "hf_repo": "convaiinnovations/laya-multilingual",
       "family": "laya",
       "category": "system1_text_dom",
+      "vision": false,
       "modalities": ["text", "dom", "json"],
       "parameters_m": 322,
       "architecture": "mmBERT-base",
       "license": "Apache-2.0",
       "commercial_ok": true,
-      "license_notes": "Supports 100+ languages including Portuguese; commercial-friendly.",
+      "license_notes": "Supports 100+ languages including Portuguese; Apache-2.0.",
       "supports_batch_decisions": true,
       "quantizations": [
         {
+          "precision": "INT8",
+          "format": "onnx",
+          "size_mb": 343.4,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "model-int8.onnx",
+          "hf_quant_repo": "Emerald7664/laya-multilingual-onnx",
+          "allow_patterns": ["model-int8.onnx", "tokenizer.json", "tokenizer_config.json", "rl_agent_config.json"],
+          "notes": "Best general-purpose CPU option for Portuguese + English plans/DOM."
+        },
+        {
           "precision": "FP32",
-          "format": "safetensors",
-          "size_mb": 1290,
-          "min_ram_gb": 4,
-          "min_vram_gb": 0,
-          "recommended_backend": "pytorch_cpu",
-          "hf_quant_repo": "convaiinnovations/laya-multilingual",
-          "notes": "Full precision multilingual reference."
+          "format": "onnx",
+          "size_mb": 1263.7,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "model-fp32.onnx",
+          "hf_quant_repo": "Emerald7664/laya-multilingual-onnx",
+          "allow_patterns": ["model-fp32.onnx", "tokenizer.json", "tokenizer_config.json", "rl_agent_config.json"],
+          "notes": "Full precision ONNX reference."
         },
         {
           "precision": "FP16",
           "format": "onnx",
-          "size_mb": 617,
-          "min_ram_gb": 4,
-          "min_vram_gb": 2,
-          "recommended_backend": "onnxruntime_gpu",
-          "hf_quant_repo": "Emerald7664/laya-multilingual-onnx",
-          "notes": "GPU only; avoid FP16 ONNX on CPU due to software fallback slowdown."
+          "size_mb": 650.2,
+          "supported_devices": ["gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "onnx/model_fp16.onnx",
+          "hf_quant_repo": "onnx-community/laya-multilingual-ONNX",
+          "allow_patterns": ["onnx/model_fp16.onnx", "onnx/model_fp16.onnx_data", "config.json", "tokenizer.json", "tokenizer_config.json"],
+          "notes": "GPU ONNX FP16; avoid FP16 ONNX on CPU."
         },
         {
-          "precision": "INT8",
-          "format": "onnx",
-          "size_mb": 330,
-          "min_ram_gb": 2,
-          "min_vram_gb": 0,
-          "recommended_backend": "onnxruntime_cpu",
-          "hf_quant_repo": "Emerald7664/laya-multilingual-onnx",
-          "notes": "Best general-purpose CPU option for Portuguese + English plans/DOM."
+          "precision": "BF16",
+          "format": "safetensors",
+          "size_mb": 614.0,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "convaiinnovations/laya-multilingual",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Native PyTorch / laya package checkpoint."
+        },
+        {
+          "precision": "Q8_0",
+          "format": "gguf",
+          "size_mb": 345.0,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "mys/laya-multilingual-GGUF",
+          "allow_patterns": ["laya_multilingual_q8_0.gguf"],
+          "notes": "GGUF Q8_0 build."
+        },
+        {
+          "precision": "UD_Q4_K_M",
+          "format": "gguf",
+          "size_mb": 499.6,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "mys/laya-multilingual-GGUF",
+          "allow_patterns": ["laya_multilingual_ud_q4_k_m.gguf"],
+          "notes": "GGUF 4-bit K_M build."
         }
       ]
     },
     {
-      "id": "laya-large",
+      "id": "laya-en-large",
       "name": "Laya (ModernBERT-large)",
       "hf_repo": "convaiinnovations/laya",
       "family": "laya",
       "category": "system1_text_dom",
+      "vision": false,
       "modalities": ["text", "dom", "json"],
       "parameters_m": 421,
       "architecture": "ModernBERT-large",
       "license": "Apache-2.0",
       "commercial_ok": true,
-      "license_notes": "Official Convai Innovations Apache-2.0 release (also see convaiinnovations/laya-typed-decisions).",
+      "license_notes": "Official Convai Innovations Apache-2.0 release.",
       "supports_batch_decisions": true,
       "quantizations": [
         {
-          "precision": "FP32",
+          "precision": "INT8",
           "format": "onnx",
-          "size_mb": 1690,
-          "min_ram_gb": 4,
-          "min_vram_gb": 0,
-          "recommended_backend": "onnxruntime_cpu",
-          "hf_quant_repo": "onnx-community/laya-ONNX",
-          "notes": "~550-650ms on modern CPU."
+          "size_mb": 584.6,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "model.onnx",
+          "hf_quant_repo": "inferenceprince/laya-onnx-int8",
+          "allow_patterns": ["model.onnx", "model.onnx.data", "config.json", "rl_agent_config.json", "tokenizer/*"],
+          "notes": "~250-300ms on modern AVX2/VNNI CPU."
         },
         {
           "precision": "FP16",
           "format": "onnx",
-          "size_mb": 845,
-          "min_ram_gb": 4,
-          "min_vram_gb": 2,
-          "recommended_backend": "onnxruntime_gpu",
+          "size_mb": 811.2,
+          "supported_devices": ["gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "onnx/model_fp16.onnx",
           "hf_quant_repo": "onnx-community/laya-ONNX",
-          "notes": "~25ms B=1 and ~143ms B=7 on consumer GPU; ~3900ms if emulated on CPU."
+          "allow_patterns": ["onnx/model_fp16.onnx", "onnx/model_fp16.onnx_data", "config.json", "tokenizer.json", "tokenizer_config.json"],
+          "notes": "~25ms B=1 and ~143ms B=7 on consumer GPU."
         },
         {
-          "precision": "INT8",
+          "precision": "FP32",
           "format": "onnx",
-          "size_mb": 430,
-          "min_ram_gb": 4,
-          "min_vram_gb": 0,
-          "recommended_backend": "onnxruntime_cpu",
-          "hf_quant_repo": "inferenceprince/laya-onnx-int8",
-          "notes": "~250-300ms on modern AVX2/VNNI CPU (up to ~606MB depending on graph/weights packaging)."
+          "size_mb": 1614.8,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "onnx/model.onnx",
+          "hf_quant_repo": "onnx-community/laya-ONNX",
+          "allow_patterns": ["onnx/model.onnx", "onnx/model.onnx_data", "config.json", "tokenizer.json", "tokenizer_config.json"],
+          "notes": "Full precision ONNX reference."
+        },
+        {
+          "precision": "BF16",
+          "format": "safetensors",
+          "size_mb": 803.6,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "convaiinnovations/laya",
+          "allow_patterns": ["model.safetensors", "*.json"],
+          "notes": "Official PyTorch / laya checkpoint."
         },
         {
           "precision": "Q8_0",
           "format": "gguf",
-          "size_mb": 431,
-          "min_ram_gb": 4,
-          "min_vram_gb": 1,
-          "recommended_backend": "ggmlc",
-          "hf_quant_repo": "mys/laya-GGUF",
-          "notes": "Compiled GGUF for ggmlc/CUDA/Metal."
+          "size_mb": 428.6,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "ggml-org/Laya-GGUF",
+          "allow_patterns": ["Laya-Q8_0.gguf"],
+          "notes": "ggml-org GGUF Q8_0."
         },
         {
-          "precision": "UD_Q4_K_M",
+          "precision": "BF16",
           "format": "gguf",
-          "size_mb": 401,
-          "min_ram_gb": 4,
-          "min_vram_gb": 1,
-          "recommended_backend": "ggmlc",
-          "hf_quant_repo": "mys/laya-GGUF",
-          "notes": "Dynamic 4-bit GGUF preserving norms/biases in higher precision."
+          "size_mb": 804.9,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "ggml-org/Laya-GGUF",
+          "allow_patterns": ["Laya-BF16.gguf"],
+          "notes": "ggml-org GGUF BF16."
         }
       ]
     },
     {
-      "id": "laya-browser-agent",
-      "name": "Laya Browser Agent (Large)",
+      "id": "laya-typed-decisions",
+      "name": "Laya Typed Decisions",
+      "hf_repo": "convaiinnovations/laya-typed-decisions",
+      "family": "laya",
+      "category": "system1_text_dom",
+      "vision": false,
+      "modalities": ["text", "dom", "json"],
+      "parameters_m": 421,
+      "architecture": "ModernBERT-large",
+      "license": "Apache-2.0",
+      "commercial_ok": true,
+      "license_notes": "Fine-tuned for agent-trace observability & typed workflows.",
+      "supports_batch_decisions": true,
+      "quantizations": [
+        {
+          "precision": "BF16",
+          "format": "safetensors",
+          "size_mb": 803.6,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "convaiinnovations/laya-typed-decisions",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Official PyTorch / laya checkpoint."
+        },
+        {
+          "precision": "FP16",
+          "format": "onnx",
+          "size_mb": 811.2,
+          "supported_devices": ["gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "onnx/model_fp16.onnx",
+          "hf_quant_repo": "onnx-community/laya-typed-decisions-ONNX",
+          "allow_patterns": ["onnx/model_fp16.onnx", "onnx/model_fp16.onnx_data", "config.json", "tokenizer.json", "tokenizer_config.json"],
+          "notes": "GPU ONNX FP16."
+        },
+        {
+          "precision": "MXFP8",
+          "format": "safetensors",
+          "size_mb": 391.8,
+          "supported_devices": ["gpu"],
+          "requires_fp8_gpu": true,
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "sahilchachra/Laya-TypedDecisions-MXFP8",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Requires FP8-capable GPU (Hopper/Ada/Blackwell)."
+        },
+        {
+          "precision": "MXFP4",
+          "format": "safetensors",
+          "size_mb": 203.5,
+          "supported_devices": ["gpu"],
+          "requires_fp8_gpu": true,
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "sahilchachra/Laya-TypedDecisions-MXFP4",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Requires FP8/MXFP4-capable GPU."
+        },
+        {
+          "precision": "Q8_0",
+          "format": "gguf",
+          "size_mb": 434.1,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "mys/laya-typed-decisions-GGUF",
+          "allow_patterns": ["laya_typed_decisions_q8_0.gguf"],
+          "notes": "GGUF Q8_0."
+        },
+        {
+          "precision": "UD_Q4_K_M",
+          "format": "gguf",
+          "size_mb": 404.0,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "mys/laya-typed-decisions-GGUF",
+          "allow_patterns": ["laya_typed_decisions_ud_q4_k_m.gguf"],
+          "notes": "GGUF 4-bit K_M."
+        }
+      ]
+    },
+    {
+      "id": "browser-laya-onnx",
+      "name": "Browser Laya ONNX",
+      "hf_repo": "AdhyanshVerma/browser-laya-onnx",
+      "family": "laya",
+      "category": "system1_text_dom",
+      "vision": false,
+      "modalities": ["text", "dom"],
+      "parameters_m": 164,
+      "architecture": "ModernBERT-base (browser)",
+      "license": "MIT",
+      "commercial_ok": true,
+      "license_notes": "MIT-licensed browser-specialized Laya ONNX export.",
+      "supports_batch_decisions": true,
+      "quantizations": [
+        {
+          "precision": "INT8",
+          "format": "onnx",
+          "size_mb": 310.1,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "model_int8.onnx",
+          "hf_quant_repo": "AdhyanshVerma/browser-laya-onnx",
+          "allow_patterns": ["model_int8.onnx", "*.json"],
+          "notes": "Compact INT8 ONNX for browser DOM."
+        },
+        {
+          "precision": "FP32",
+          "format": "onnx",
+          "size_mb": 310.1,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya",
+          "onnx_file": "model.onnx",
+          "hf_quant_repo": "AdhyanshVerma/browser-laya-onnx",
+          "allow_patterns": ["model.onnx", "*.json"],
+          "notes": "Full precision ONNX for browser DOM."
+        }
+      ]
+    },
+    {
+      "id": "laya-browser-agent-base",
+      "name": "Laya Browser Agent Base",
+      "hf_repo": "knpatil/laya-browser-agent-base",
+      "family": "laya",
+      "category": "system1_text_dom",
+      "vision": false,
+      "modalities": ["text", "dom"],
+      "parameters_m": 164,
+      "architecture": "ModernBERT-base (distilled)",
+      "license": "Apache-2.0",
+      "commercial_ok": true,
+      "license_notes": "Distilled browser action head (CLICK, TYPE_TEXT, SELECT, SCROLL).",
+      "supports_batch_decisions": true,
+      "quantizations": [
+        {
+          "precision": "FP32",
+          "format": "safetensors",
+          "size_mb": 625.6,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "knpatil/laya-browser-agent-base",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Fast distilled browser agent checkpoint."
+        }
+      ]
+    },
+    {
+      "id": "laya-browser-cklxx",
+      "name": "Laya Browser (cklxx)",
+      "hf_repo": "cklxx/laya-browser",
+      "family": "laya",
+      "category": "system1_text_dom",
+      "vision": false,
+      "modalities": ["text", "dom"],
+      "parameters_m": 322,
+      "architecture": "ModernBERT / mmBERT browser",
+      "license": "Apache-2.0",
+      "commercial_ok": true,
+      "license_notes": "Community browser-use fine-tune.",
+      "supports_batch_decisions": true,
+      "quantizations": [
+        {
+          "precision": "BF16",
+          "format": "safetensors",
+          "size_mb": 614.0,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya",
+          "hf_quant_repo": "cklxx/laya-browser",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "PyTorch / laya browser fine-tune."
+        }
+      ]
+    },
+    {
+      "id": "laya-browser-agent-large",
+      "name": "Laya Browser Agent Large",
       "hf_repo": "knpatil/laya-browser-agent",
       "family": "laya",
       "category": "system1_text_dom",
+      "vision": false,
       "modalities": ["text", "dom"],
       "parameters_m": 421,
       "architecture": "ModernBERT-large",
       "license": "Apache-2.0",
       "commercial_ok": true,
-      "license_notes": "Fine-tuned on Mind2Web for browser automation.",
+      "license_notes": "Fine-tuned on Mind2Web.",
       "supports_batch_decisions": true,
       "quantizations": [
         {
           "precision": "FP32",
           "format": "safetensors",
-          "size_mb": 1690,
-          "min_ram_gb": 4,
-          "min_vram_gb": 0,
-          "recommended_backend": "pytorch_cpu",
+          "size_mb": 1607.1,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya",
           "hf_quant_repo": "knpatil/laya-browser-agent",
-          "notes": "Full precision weights."
-        },
-        {
-          "precision": "FP16",
-          "format": "safetensors",
-          "size_mb": 850,
-          "min_ram_gb": 4,
-          "min_vram_gb": 2,
-          "recommended_backend": "pytorch_gpu",
-          "hf_quant_repo": "knpatil/laya-browser-agent",
-          "notes": "Recommended on 2GB+ VRAM GPUs."
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Full precision Mind2Web checkpoint."
         }
       ]
     },
     {
       "id": "laya-vision-201m",
-      "name": "Laya Vision (SmolVLM-256M)",
+      "name": "Laya Vision 201M (SmolVLM)",
       "hf_repo": "thaitea/laya-vision",
       "family": "laya-vision",
       "category": "system1_multimodal",
+      "vision": true,
       "modalities": ["image", "text"],
       "parameters_m": 201,
       "architecture": "SmolVLM-256M trimmed",
       "license": "CC-BY-NC-SA-4.0",
       "commercial_ok": false,
-      "license_notes": "NON-COMMERCIAL: trained with ScienceQA/CrisisMMD. Use only for personal R&D.",
+      "license_notes": "NON-COMMERCIAL (ScienceQA/CrisisMMD). Great for personal benchmarking/R&D.",
       "supports_batch_decisions": true,
       "quantizations": [
         {
-          "precision": "FP16",
+          "precision": "BF16",
           "format": "safetensors",
-          "size_mb": 450,
-          "min_ram_gb": 4,
-          "min_vram_gb": 2,
-          "recommended_backend": "pytorch_gpu",
+          "size_mb": 767.4,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya_vision",
           "hf_quant_repo": "thaitea/laya-vision",
-          "notes": "Lightweight experimental multimodal System 1."
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Lightweight multimodal System 1."
         }
       ]
     },
@@ -228,32 +395,89 @@
       "hf_repo": "thaitea/laya-vision-modernvbert-250m",
       "family": "laya-vision",
       "category": "system1_multimodal",
+      "vision": true,
       "modalities": ["image", "text"],
       "parameters_m": 250,
       "architecture": "ModernVBERT-150M + SigLIP2",
       "license": "CC-BY-NC-SA-4.0",
       "commercial_ok": false,
-      "license_notes": "NON-COMMERCIAL weights (ScienceQA). Backbone ModernVBERT is MIT and training code is Apache-2.0, enabling future clean retraining.",
+      "license_notes": "NON-COMMERCIAL weights; MIT backbone / Apache-2.0 training code.",
       "supports_batch_decisions": true,
       "quantizations": [
         {
-          "precision": "FP16",
+          "precision": "BF16",
           "format": "safetensors",
-          "size_mb": 500,
-          "min_ram_gb": 4,
-          "min_vram_gb": 2,
-          "recommended_backend": "pytorch_gpu",
+          "size_mb": 1018.5,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "pytorch_laya_vision",
           "hf_quant_repo": "thaitea/laya-vision-modernvbert-250m",
-          "notes": "Target <32ms on GPU; non-commercial."
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Sub-32ms GPU target; requires transformers>=5.3."
+        }
+      ]
+    },
+    {
+      "id": "laya-vision-onnx",
+      "name": "Laya Vision ONNX (Split Vision+Head)",
+      "hf_repo": "itcast666/laya-vision-onnx",
+      "family": "laya-vision",
+      "category": "system1_multimodal",
+      "vision": true,
+      "modalities": ["image", "text"],
+      "parameters_m": 250,
+      "architecture": "ONNX Vision + Text Head",
+      "license": "CC-BY-NC-SA-4.0",
+      "commercial_ok": false,
+      "license_notes": "Community ONNX export of laya-vision (vision.onnx + text_head.onnx).",
+      "supports_batch_decisions": true,
+      "quantizations": [
+        {
+          "precision": "FP32",
+          "format": "onnx",
+          "size_mb": 910.2,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "onnx_laya_vision",
+          "onnx_file": "text_head.onnx",
+          "hf_quant_repo": "itcast666/laya-vision-onnx",
+          "allow_patterns": ["*.onnx", "*.onnx.data", "*.json"],
+          "notes": "Split ONNX vision encoder + text head."
+        }
+      ]
+    },
+    {
+      "id": "vision-laya-gguf",
+      "name": "Vision Laya GGUF",
+      "hf_repo": "NikhilKanta/vision_laya",
+      "family": "laya-vision",
+      "category": "system1_multimodal",
+      "vision": true,
+      "modalities": ["image", "text"],
+      "parameters_m": 300,
+      "architecture": "Vision Laya GGUF",
+      "license": "CC-BY-NC-SA-4.0",
+      "commercial_ok": false,
+      "license_notes": "Community GGUF export of vision laya.",
+      "supports_batch_decisions": true,
+      "quantizations": [
+        {
+          "precision": "F16",
+          "format": "gguf",
+          "size_mb": 984.3,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_laya",
+          "hf_quant_repo": "NikhilKanta/vision_laya",
+          "allow_patterns": ["vision_laya_f16.gguf", "config.json"],
+          "notes": "GGUF F16 vision laya."
         }
       ]
     },
     {
       "id": "cloudflare-clef-flash",
       "name": "Cloudflare Clef-Flash 9B",
-      "hf_repo": "cloudflare/clef-flash",
+      "hf_repo": "Cloudflare/clef-flash",
       "family": "clef",
       "category": "system1_multimodal",
+      "vision": true,
       "modalities": ["image", "video", "text", "json"],
       "parameters_m": 9000,
       "architecture": "Multimodal Decision Transformer (64K ctx)",
@@ -263,43 +487,76 @@
       "supports_batch_decisions": true,
       "quantizations": [
         {
-          "precision": "FP16",
-          "format": "safetensors",
-          "size_mb": 18000,
-          "min_ram_gb": 32,
-          "min_vram_gb": 20,
-          "recommended_backend": "vllm_or_transformers_gpu",
-          "hf_quant_repo": "cloudflare/clef-flash",
-          "notes": "Full half-precision."
+          "precision": "Q2_K",
+          "format": "gguf",
+          "size_mb": 4875.3,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_clef",
+          "hf_quant_repo": "bartowski/Cloudflare_clef-flash-GGUF",
+          "allow_patterns": ["Cloudflare_clef-flash-Q2_K.gguf", "mmproj-Cloudflare_clef-flash-f16.gguf"],
+          "notes": "Smallest Clef-Flash GGUF + vision mmproj."
         },
         {
-          "precision": "8-bit",
-          "format": "mlx_or_gguf",
-          "size_mb": 10700,
-          "min_ram_gb": 24,
-          "min_vram_gb": 12,
-          "recommended_backend": "mlx_or_llamacpp",
-          "hf_quant_repo": "cloudflare/clef-flash",
-          "notes": "~24 GB unified memory / RAM+VRAM headroom."
+          "precision": "Q4_K_M",
+          "format": "gguf",
+          "size_mb": 6636.3,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_clef",
+          "hf_quant_repo": "bartowski/Cloudflare_clef-flash-GGUF",
+          "allow_patterns": ["Cloudflare_clef-flash-Q4_K_M.gguf", "mmproj-Cloudflare_clef-flash-f16.gguf"],
+          "notes": "Recommended 4-bit GGUF + vision mmproj."
+        },
+        {
+          "precision": "Q8_0",
+          "format": "gguf",
+          "size_mb": 9805.2,
+          "supported_devices": ["cpu", "gpu"],
+          "engine": "gguf_clef",
+          "hf_quant_repo": "ggml-org/Clef-Flash-GGUF",
+          "allow_patterns": ["Clef-Flash-Q8_0.gguf", "mmproj-Clef-Flash-Q8_0.gguf"],
+          "notes": "High quality 8-bit GGUF + mmproj."
         },
         {
           "precision": "4-bit",
-          "format": "mlx_or_gguf",
-          "size_mb": 6200,
-          "min_ram_gb": 16,
-          "min_vram_gb": 8,
-          "recommended_backend": "mlx_or_llamacpp",
+          "format": "mlx",
+          "size_mb": 5906.8,
+          "supported_devices": ["gpu"],
+          "requires_apple_silicon": true,
+          "engine": "mlx_clef",
           "hf_quant_repo": "mlx-community/clef-flash-4bit",
-          "notes": "First fully commercial native-vision System 1 tier for 16GB unified / 8-12GB VRAM GPUs."
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Apple Silicon MLX 4-bit."
+        },
+        {
+          "precision": "8-bit",
+          "format": "mlx",
+          "size_mb": 10175.8,
+          "supported_devices": ["gpu"],
+          "requires_apple_silicon": true,
+          "engine": "mlx_clef",
+          "hf_quant_repo": "mlx-community/clef-flash-8bit",
+          "allow_patterns": ["*.safetensors", "*.json"],
+          "notes": "Apple Silicon MLX 8-bit."
+        },
+        {
+          "precision": "BF16",
+          "format": "safetensors",
+          "size_mb": 18180.1,
+          "supported_devices": ["gpu"],
+          "engine": "pytorch_clef",
+          "hf_quant_repo": "Cloudflare/clef-flash",
+          "allow_patterns": ["*.safetensors", "*.json", "*.py"],
+          "notes": "Full BF16 weights + joint_head.safetensors."
         }
       ]
     },
     {
       "id": "cloudflare-clef",
       "name": "Cloudflare Clef 27B",
-      "hf_repo": "cloudflare/clef",
+      "hf_repo": "Cloudflare/clef",
       "family": "clef",
       "category": "system1_multimodal",
+      "vision": true,
       "modalities": ["image", "video", "text", "json"],
       "parameters_m": 27000,
       "architecture": "Multimodal Decision Transformer (64K ctx)",
@@ -309,76 +566,14 @@
       "supports_batch_decisions": true,
       "quantizations": [
         {
-          "precision": "4-bit",
-          "format": "gguf_or_mlx",
-          "size_mb": 17000,
-          "min_ram_gb": 32,
-          "min_vram_gb": 20,
-          "recommended_backend": "mlx_or_llamacpp",
-          "hf_quant_repo": "cloudflare/clef",
-          "notes": "Workstation / 24GB+ VRAM tier."
-        }
-      ]
-    },
-    {
-      "id": "showui-2b",
-      "name": "ShowUI 2B (GUI Grounding)",
-      "hf_repo": "showlab/ShowUI-2B",
-      "family": "gui_grounding",
-      "category": "visual_grounding_helper",
-      "modalities": ["image", "text"],
-      "parameters_m": 2000,
-      "architecture": "Qwen2-VL-2B VLA",
-      "license": "Apache-2.0",
-      "commercial_ok": true,
-      "license_notes": "Complementary pixel (x,y) grounding helper when DOM/Accessibility Tree is unavailable.",
-      "supports_batch_decisions": false,
-      "quantizations": [
-        {
-          "precision": "FP16",
+          "precision": "BF16",
           "format": "safetensors",
-          "size_mb": 4000,
-          "min_ram_gb": 8,
-          "min_vram_gb": 6,
-          "recommended_backend": "transformers_gpu",
-          "hf_quant_repo": "showlab/ShowUI-2B",
-          "notes": "Pixel-level click localization."
-        },
-        {
-          "precision": "Q4",
-          "format": "gguf_or_bnb",
-          "size_mb": 1500,
-          "min_ram_gb": 8,
-          "min_vram_gb": 4,
-          "recommended_backend": "bitsandbytes_or_llamacpp",
-          "hf_quant_repo": "showlab/ShowUI-2B",
-          "notes": "Compact pixel grounding for 4GB VRAM."
-        }
-      ]
-    },
-    {
-      "id": "ui-tars-7b-dpo",
-      "name": "UI-TARS 7B DPO",
-      "hf_repo": "ByteDance-Seed/UI-TARS-7B-DPO",
-      "family": "ui-tars",
-      "category": "visual_grounding_helper",
-      "modalities": ["image", "text"],
-      "parameters_m": 7000,
-      "architecture": "Qwen2/2.5-VL-7B",
-      "license": "Apache-2.0",
-      "commercial_ok": true,
-      "license_notes": "Full GUI agent / pixel grounding baseline.",
-      "supports_batch_decisions": false,
-      "quantizations": [
-        {
-          "precision": "Q4",
-          "format": "gguf",
-          "size_mb": 4800,
-          "min_ram_gb": 16,
-          "min_vram_gb": 8,
-          "recommended_backend": "llamacpp_or_vllm",
-          "hf_quant_repo": "ByteDance-Seed/UI-TARS-7B-DPO",
-          "notes": "Strong pixel grounding when 8GB+ VRAM is available."
+          "size_mb": 52423.2,
+          "supported_devices": ["gpu"],
+          "engine": "pytorch_clef",
+          "hf_quant_repo": "Cloudflare/clef",
+          "allow_patterns": ["*.safetensors", "*.json", "*.py"],
+          "notes": "Workstation / multi-GPU server tier."
         }
       ]
     }
@@ -387,72 +582,47 @@
     {
       "tier": "tier_0_legacy_cpu",
       "label": "CPU Antiga / Sem AVX2 / 2-4 GB RAM",
-      "criteria": {
-        "max_ram_gb": 4,
-        "requires_gpu": false
-      },
+      "criteria": {"max_ram_gb": 4, "requires_gpu": false},
       "perception_mode": "dom_or_accessibility_tree",
-      "primary_model": "laya-browser-agent-base",
-      "primary_precision": "INT8",
+      "primary_model": "browser-laya-onnx",
       "fallback_model": "laya-multilingual",
-      "fallback_precision": "INT8",
-      "notes": "Ideal for constrained hosts (e.g., Core 2 Duo / 3 GB RAM); check ISA compatibility for ONNX Runtime."
+      "notes": "Ideal for constrained hosts; check CPU ISA support."
     },
     {
       "tier": "tier_1_modern_cpu",
       "label": "CPU Moderna (AVX2/VNNI) / 8+ GB RAM",
-      "criteria": {
-        "min_ram_gb": 8,
-        "requires_avx2": true,
-        "requires_gpu": false
-      },
+      "criteria": {"min_ram_gb": 8, "requires_avx2": true, "requires_gpu": false},
       "perception_mode": "dom_or_accessibility_tree_plus_som",
       "primary_model": "laya-multilingual",
-      "primary_precision": "INT8",
-      "fallback_model": "laya-large",
-      "fallback_precision": "INT8",
-      "notes": "Never use FP16 on CPU; INT8 ONNX or Q4_K_M GGUF delivers best speed."
+      "fallback_model": "laya-en-large",
+      "notes": "Use INT8 ONNX or GGUF Q8/Q4 on CPU."
     },
     {
       "tier": "tier_2_entry_gpu",
       "label": "GPU 4-8 GB VRAM ou Apple Silicon 8-16 GB",
-      "criteria": {
-        "min_ram_gb": 8,
-        "min_vram_gb": 4
-      },
-      "perception_mode": "dom_plus_som_optional_grounding",
-      "primary_model": "laya-large",
-      "primary_precision": "FP16",
-      "grounding_helper": "showui-2b",
-      "experimental_non_commercial_vision": "laya-vision-modernvbert-250m",
-      "notes": "Sub-30ms DOM decisions with Laya FP16; ShowUI-2B Q4 optional for non-DOM pixel clicks."
+      "criteria": {"min_ram_gb": 8, "min_vram_gb": 4},
+      "perception_mode": "dom_plus_som_optional_vision",
+      "primary_model": "laya-en-large",
+      "vision_model": "laya-vision-modernvbert-250m",
+      "notes": "Fast GPU FP16/BF16 text + lightweight vision."
     },
     {
       "tier": "tier_3_mid_gpu_multimodal",
       "label": "GPU 12-16 GB VRAM ou Apple Silicon 16-24 GB",
-      "criteria": {
-        "min_ram_gb": 16,
-        "min_vram_gb": 8
-      },
+      "criteria": {"min_ram_gb": 16, "min_vram_gb": 8},
       "perception_mode": "universal_multimodal_plus_dom_hotpath",
       "primary_model": "cloudflare-clef-flash",
-      "primary_precision": "4-bit",
       "fast_dom_companion": "laya-multilingual",
-      "notes": "First fully commercial native-vision System 1 tier."
+      "notes": "Native commercial multimodal System 1."
     },
     {
       "tier": "tier_4_workstation_gpu",
       "label": "GPU 24+ GB VRAM / Workstation",
-      "criteria": {
-        "min_ram_gb": 32,
-        "min_vram_gb": 20
-      },
+      "criteria": {"min_ram_gb": 32, "min_vram_gb": 20},
       "perception_mode": "universal_multimodal_high_precision",
       "primary_model": "cloudflare-clef-flash",
-      "primary_precision": "8-bit",
       "fallback_model": "cloudflare-clef",
-      "fallback_precision": "4-bit",
-      "notes": "Maximum multimodal accuracy and 64K context."
+      "notes": "Maximum multimodal accuracy."
     }
   ]
 }

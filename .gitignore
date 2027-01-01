@@ -29,3 +29,14 @@ id_ed25519*
 Thumbs.db
 .vscode/
 .idea/
+
+# Downloaded model weights & benchmark artifacts
+models_cache/
+reports/
+*.onnx
+*.onnx_data
+*.onnx.data
+*.gguf
+*.safetensors
+*.bin
+*.pt
