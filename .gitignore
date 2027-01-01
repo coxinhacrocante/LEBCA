@@ -40,3 +40,4 @@ reports/
 *.safetensors
 *.bin
 *.pt
+config/active_models.json

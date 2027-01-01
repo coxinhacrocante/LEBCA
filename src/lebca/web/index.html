@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LEBCA — System 1 Desktop</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar (Claude / ChatGPT Desktop style) -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-mark">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <path d="M12 2L2 7l10 5 10-5-10-5z"/>
+              <path d="M2 17l10 5 10-5"/>
+              <path d="M2 12l10 5 10-5"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">LEBCA</span>
+            <span class="brand-sub">System 1 Studio</span>
+          </div>
+        </div>
+        <button class="icon-btn" id="themeToggle" title="Alternar tema (Ctrl+T)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/>
+          </svg>
+        </button>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-tab="hardware">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="2"/>
+            <rect x="9" y="9" width="6" height="6"/>
+            <path d="M9 1v3m6-3v3M9 20v3m6-3v3M20 9h3m-3 6h3M1 9h3m-3 6h3"/>
+          </svg>
+          <span>Hardware &amp; Modelos</span>
+          <kbd>^1</kbd>
+        </button>
+        <button class="nav-item" data-tab="benchmark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 3v18h18"/>
+            <path d="M18 9l-5 5-4-4-3 3"/>
+          </svg>
+          <span>Benchmark &amp; Gráficos</span>
+          <kbd>^2</kbd>
+        </button>
+        <button class="nav-item" data-tab="models">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          </svg>
+          <span>Meus Modelos &amp; Cache</span>
+          <kbd>^3</kbd>
+        </button>
+        <button class="nav-item" data-tab="agent">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M12 1v4m0 14v4M4.22 4.22l2.83 2.83m9.9 9.9l2.83 2.83M1 12h4m14 0h4M4.22 19.78l2.83-2.83m9.9-9.9l2.83-2.83"/>
+          </svg>
+          <span>Agente &amp; Plano</span>
+          <kbd>^4</kbd>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="host-badge">
+          <span class="pulse-dot"></span>
+          <span id="sidebarHost">Conectando...</span>
+        </div>
+        <div class="sidebar-meta" id="sidebarCacheMeta">Cache: —</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <!-- Wispr Flow-style floating status pill -->
+      <header class="topbar">
+        <div class="status-pill" id="statusPill">
+          <span class="pulse-dot"></span>
+          <span class="pill-label">Texto:</span>
+          <strong id="pillTextModel">—</strong>
+          <span class="pill-sep">•</span>
+          <span class="pill-label">Visão:</span>
+          <strong id="pillVisionModel">—</strong>
+          <span class="pill-sep">•</span>
+          <span class="pill-label">RAM:</span>
+          <span class="mono" id="pillRam">—</span>
+        </div>
+      </header>
+
+      <main class="content-scroll">
+        <!-- TAB 1: HARDWARE & MODELOS -->
+        <section class="tab-panel active" id="tab-hardware">
+          <div class="page-head">
+            <div>
+              <h1>Hardware &amp; Candidatos Viáveis</h1>
+              <p class="muted">Detecção dinâmica de CPU, ISA, RAM e GPU com poda automática da matriz modelo × quantização × device × visão.</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn btn-ghost" id="toggleSimBtn">Simular Outro PC</button>
+              <button class="btn btn-primary" id="refreshScanBtn">Reescanear</button>
+            </div>
+          </div>
+
+          <div class="hw-grid" id="hwSummaryGrid"></div>
+
+          <!-- Collapsible Hardware Simulator -->
+          <div class="card sim-drawer hidden" id="simDrawer">
+            <div class="card-head">
+              <h3>Simulador de Hardware</h3>
+              <div class="chip-row">
+                <button class="chip sim-preset" data-preset="real">Real (Este PC)</button>
+                <button class="chip sim-preset" data-preset="win_rx580">Windows RX 580 (24GB / 4GB)</button>
+                <button class="chip sim-preset" data-preset="mac_m3">Mac M3 (16GB)</button>
+                <button class="chip sim-preset" data-preset="rtx_4090">Workstation RTX 4090 (32GB / 24GB)</button>
+              </div>
+            </div>
+            <div class="sim-controls">
+              <label>RAM (GB) <input type="number" id="simRam" placeholder="Real" step="1" min="1"></label>
+              <label>VRAM (GB) <input type="number" id="simVram" placeholder="0" step="1" min="0"></label>
+              <label>GPU <input type="text" id="simGpu" placeholder="Ex: AMD Radeon RX 580"></label>
+              <label class="chk"><input type="checkbox" id="simAvx2"> AVX2</label>
+              <label class="chk"><input type="checkbox" id="simApple"> Apple Silicon</label>
+              <button class="btn btn-primary" id="applySimBtn">Aplicar Simulação</button>
+            </div>
+          </div>
+
+          <!-- Filter & Sort Bar -->
+          <div class="toolbar">
+            <div class="chip-row" id="filterPills">
+              <button class="chip active" data-filter="all">Todos</button>
+              <button class="chip" data-filter="text">Texto / DOM</button>
+              <button class="chip" data-filter="vision">Visão</button>
+              <button class="chip" data-filter="runnable">Prontos Agora</button>
+              <button class="chip" data-filter="cached">Em Cache</button>
+              <button class="chip" data-filter="commercial">Comercial (Apache/MIT)</button>
+            </div>
+            <div class="sort-box">
+              <label>Ordenar por:
+                <select id="sortSelect">
+                  <option value="bits">Mais Bits / Qualidade</option>
+                  <option value="recommended">Recomendado</option>
+                  <option value="size">Menor Tamanho</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <!-- Candidates Table -->
+          <div class="card table-card">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th style="width:34px"><input type="checkbox" id="selectAllCandidates" title="Selecionar visíveis"></th>
+                  <th>Modelo</th>
+                  <th>Modalidade</th>
+                  <th>Device</th>
+                  <th>Bits / Formato</th>
+                  <th class="num">Tam (MB)</th>
+                  <th>Licença</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="candidatesBody"></tbody>
+            </table>
+          </div>
+
+          <!-- Collapsible Rejected Accordion -->
+          <details class="card accordion">
+            <summary id="rejectedSummary">Podados pelo Hardware (0)</summary>
+            <div class="accordion-body">
+              <table class="data-table compact">
+                <thead>
+                  <tr><th>Candidate ID</th><th class="num">Tam (MB)</th><th>Motivo da Poda</th></tr>
+                </thead>
+                <tbody id="rejectedBody"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <!-- Floating Selection Bar -->
+          <div class="floating-bar hidden" id="floatingQueueBar">
+            <span id="selectedCountLabel">0 selecionados</span>
+            <button class="btn btn-primary" id="sendToBenchmarkBtn">Enviar para Benchmark →</button>
+          </div>
+        </section>
+
+        <!-- TAB 2: BENCHMARK & GRÁFICOS -->
+        <section class="tab-panel" id="tab-benchmark">
+          <div class="page-head">
+            <div>
+              <h1>Benchmark &amp; Análise Comparativa</h1>
+              <p class="muted">Compare latência sequencial vs referenciais humanos, curvas de paralelismo (batching) e consumo de memória.</p>
+            </div>
+            <div class="head-actions">
+              <select id="runSelector" class="select-input"></select>
+              <button class="btn btn-primary" id="startBenchmarkBtn">Rodar Benchmark dos Selecionados</button>
+            </div>
+          </div>
+
+          <!-- Benchmark Config Bar -->
+          <div class="card bench-config">
+            <label>Batches <input type="text" id="benchBatches" value="1,2,4"></label>
+            <label>Warmup <input type="number" id="benchWarmup" value="1" min="0" max="5"></label>
+            <label>Runs <input type="number" id="benchRuns" value="4" min="1" max="50"></label>
+            <div class="muted small" id="benchQueueHint">Selecione candidatos na aba Hardware &amp; Modelos ou rode nos em cache.</div>
+          </div>
+
+          <!-- Live Progress Drawer -->
+          <div class="card live-progress hidden" id="liveProgressCard">
+            <div class="progress-head">
+              <strong id="liveStageTitle">Executando Benchmark...</strong>
+              <span class="mono" id="liveProgressPct">0%</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" id="liveProgressFill"></div></div>
+            <div class="live-log mono" id="liveLog"></div>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="kpi-grid" id="benchKpis"></div>
+
+          <!-- Interactive SVG Charts -->
+          <div class="charts-grid">
+            <div class="card chart-card full">
+              <div class="card-head">
+                <h3>Latência Sequencial (B=1) vs Referenciais Humanos</h3>
+                <span class="muted small">50 ms Tempo Real • 250 ms Reflexo • 650 ms Clique UI • 1000 ms Navegação</span>
+              </div>
+              <div id="svgChartLatency" class="svg-host"></div>
+            </div>
+            <div class="card chart-card">
+              <div class="card-head">
+                <h3>Paralelismo / Batching (Decisões por Segundo)</h3>
+                <span class="muted small">Passe o mouse nos pontos</span>
+              </div>
+              <div id="svgChartBatching" class="svg-host"></div>
+            </div>
+            <div class="card chart-card">
+              <div class="card-head">
+                <h3>Memória RAM/VRAM vs Velocidade Máxima</h3>
+                <span class="muted small">Azul = Texto • Roxo = Visão</span>
+              </div>
+              <div id="svgChartMemory" class="svg-host"></div>
+            </div>
+          </div>
+
+          <!-- Detailed Batching Table -->
+          <div class="card table-card">
+            <div class="card-head"><h3>Métricas Brutas por Batch</h3></div>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Candidato</th>
+                  <th>Visão</th>
+                  <th class="num">Load (s)</th>
+                  <th class="num">Pico RAM</th>
+                  <th class="num">Seq P50</th>
+                  <th class="num">Seq P95</th>
+                  <th class="num">Max dec/s</th>
+                  <th class="num">vs Humano</th>
+                  <th>Batches</th>
+                </tr>
+              </thead>
+              <tbody id="benchDetailsBody"></tbody>
+            </table>
+          </div>
+
+          <!-- High-Res Matplotlib PNGs -->
+          <details class="card accordion">
+            <summary>Galeria PNG Alta Resolução (Matplotlib)</summary>
+            <div class="png-gallery" id="pngGallery"></div>
+          </details>
+        </section>
+
+        <!-- TAB 3: MEUS MODELOS & CACHE -->
+        <section class="tab-panel" id="tab-models">
+          <div class="page-head">
+            <div>
+              <h1>Meus Modelos Ativos &amp; Cache Local</h1>
+              <p class="muted">Escolha qual modelo usar para Texto/DOM e qual para Visão. Os extras podem ser mantidos ou removidos quando quiser.</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn btn-ghost danger-text" id="cleanupUnselectedBtn">Limpar Não Selecionados</button>
+              <button class="btn btn-primary" id="saveSelectionBtn">Salvar Seleção Ativa</button>
+            </div>
+          </div>
+
+          <div class="active-pair-grid">
+            <div class="card selector-card">
+              <div class="selector-head">
+                <span class="badge badge-text">TEXTO / DOM</span>
+                <span class="muted small">Decisões rápidas sobre árvore DOM/JSON</span>
+              </div>
+              <div id="textSelectorList" class="radio-list"></div>
+            </div>
+            <div class="card selector-card">
+              <div class="selector-head">
+                <span class="badge badge-vision">VISÃO + TEXTO</span>
+                <span class="muted small">Uso universal quando não há DOM acessível</span>
+              </div>
+              <div id="visionSelectorList" class="radio-list"></div>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="card-head">
+              <h3>Arquivos em Cache (<code>models_cache/</code>)</h3>
+              <span class="mono muted" id="cacheTotalLabel">0 MB</span>
+            </div>
+            <table class="data-table">
+              <thead>
+                <tr><th>Candidate ID</th><th class="num">Disco (MB)</th><th>Caminho</th><th class="num">Ação</th></tr>
+              </thead>
+              <tbody id="cacheBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- TAB 4: AGENTE & PLANO (FASE 3/4) -->
+        <section class="tab-panel" id="tab-agent">
+          <div class="page-head">
+            <div>
+              <h1>Agente Dual-System &amp; Plano Hierárquico (Fase 3 / 4)</h1>
+              <p class="muted">Estrutura pronta para conectar o executor System 1 local ao planejador LLM System 2 e servidor MCP.</p>
+            </div>
+          </div>
+
+          <div class="agent-preview-grid">
+            <div class="card">
+              <h3>Hierarquia em 3 Níveis (SQLite + JSON)</h3>
+              <div class="tree-preview">
+                <div class="tree-node level-1"><strong>1. Objective:</strong> Pesquisar tópico em múltiplas abas e consolidar</div>
+                <div class="tree-node level-2"><strong>2. Step (1:N):</strong> Subtópico A • Subtópico B • Subtópico C</div>
+                <div class="tree-node level-3"><strong>3. MicroInstruction (N:N):</strong> Playbook reutilizável (Google → Wikipedia → Extrair → Salvar → Nova Aba)</div>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Loop Recursivo &amp; Ponte MCP</h3>
+              <ul class="clean-list">
+                <li><strong>Memória Deslizante:</strong> últimas 20–100 decisões reinjetadas no estado do System 1.</li>
+                <li><strong>Modo Rápido:</strong> Playwright / Accessibility Tree → Laya Texto/DOM (<span class="mono" id="agentTextModel">—</span>).</li>
+                <li><strong>Modo Universal:</strong> Screenshot + Set-of-Mark → Laya Visão (<span class="mono" id="agentVisionModel">—</span>).</li>
+                <li><strong>Bidirecional:</strong> API OpenAI/Claude/Gemini + Servidor MCP local.</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Global SVG Chart Tooltip -->
+  <div class="chart-tooltip hidden" id="chartTooltip"></div>
+
+  <script src="/static/charts.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

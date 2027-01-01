@@ -314,6 +314,28 @@ def _cmd_wizard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ui(args: argparse.Namespace) -> int:
+    import uvicorn
+    from .server import create_app
+
+    app = create_app(".")
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+def _cmd_app(args: argparse.Namespace) -> int:
+    from .desktop import launch_desktop_app
+
+    return launch_desktop_app(
+        workspace_root=".",
+        host=args.host,
+        port=args.port,
+        remote_url=args.remote,
+        width=args.width,
+        height=args.height,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="lebca", description="LEBCA Phase 1+2: Profiler, Downloader, Benchmark e Seleção")
     p.add_argument("--catalog", default="data/models_catalog.json")
@@ -363,6 +385,19 @@ def build_parser() -> argparse.ArgumentParser:
     pw.add_argument("--runs", type=int, default=10)
     pw.add_argument("--commercial-only", action="store_true")
     pw.set_defaults(func=_cmd_wizard)
+
+    pui = sub.add_parser("ui", help="Inicia o servidor FastAPI da UI desktop")
+    pui.add_argument("--host", default="0.0.0.0")
+    pui.add_argument("--port", type=int, default=8765)
+    pui.set_defaults(func=_cmd_ui)
+
+    papp = sub.add_parser("app", help="Abre a janela nativa do App Desktop LEBCA")
+    papp.add_argument("--host", default="127.0.0.1")
+    papp.add_argument("--port", type=int, default=8765)
+    papp.add_argument("--remote", default=None, help="URL remota (ex: http://192.168.1.116:8765)")
+    papp.add_argument("--width", type=int, default=1280)
+    papp.add_argument("--height", type=int, default=820)
+    papp.set_defaults(func=_cmd_app)
 
     return p
 

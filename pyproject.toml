@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lebca"
-version = "0.2.0"
+version = "0.3.0"
 description = "LEBCA - Local Execution & Browser/Computer Agent (System 1 + System 2)"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -27,6 +27,16 @@ torch = [
     "torch>=2.2.0",
     "transformers>=4.48.0",
 ]
+ui = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.27.0",
+    "httpx>=0.27.0",
+]
+desktop = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.27.0",
+    "pywebview>=5.0.0",
+]
 dev = [
     "pytest>=8.0.0",
 ]
@@ -36,3 +46,6 @@ lebca = "lebca.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+lebca = ["web/*"]

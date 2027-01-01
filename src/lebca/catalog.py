@@ -10,6 +10,22 @@ from typing import Any
 from .hardware import HardwareProfile
 
 
+def precision_to_bits(precision: str) -> int:
+    """Map quantization/precision label to approximate numeric bit-width."""
+    p = precision.upper()
+    if "FP32" in p or "F32" in p:
+        return 32
+    if any(k in p for k in ("BF16", "FP16", "F16", "16")):
+        return 16
+    if any(k in p for k in ("INT8", "Q8", "8-BIT", "MXFP8", "FP8")):
+        return 8
+    if any(k in p for k in ("Q4", "4-BIT", "MXFP4", "INT4")):
+        return 4
+    if "Q2" in p:
+        return 2
+    return 8
+
+
 @dataclass
 class Candidate:
     """One concrete (model × quantization × device × vision) benchmark candidate."""
@@ -33,6 +49,7 @@ class Candidate:
     license: str
     commercial_ok: bool
     supports_batch_decisions: bool
+    precision_bits: int = 8
     notes: str = ""
     viable: bool = True
     runnable_now: bool = False
@@ -70,6 +87,7 @@ def expand_and_filter_candidates(
     commercial_only: bool = False,
     include_vision: bool = True,
     include_text: bool = True,
+    sort_by: str = "recommended",
 ) -> tuple[list[Candidate], list[Candidate]]:
     """Expand model × quantization × device × vision and prune infeasible combinations."""
     viable: list[Candidate] = []
@@ -162,6 +180,7 @@ def expand_and_filter_candidates(
                     license=str(model.get("license", "unknown")),
                     commercial_ok=bool(model.get("commercial_ok", False)),
                     supports_batch_decisions=bool(model.get("supports_batch_decisions", True)),
+                    precision_bits=precision_to_bits(precision),
                     notes=str(q.get("notes", "")),
                     viable=(len(reasons) == 0),
                     runnable_now=runnable_now,
@@ -175,6 +194,11 @@ def expand_and_filter_candidates(
                 else:
                     rejected.append(cand)
 
-    # Sort viable: runnable first, then GPU before CPU, then smaller size
-    viable.sort(key=lambda c: (not c.runnable_now, c.vision, c.device != "gpu", c.size_mb))
+    if sort_by == "bits":
+        viable.sort(key=lambda c: (-c.precision_bits, -c.parameters_m, not c.runnable_now, c.vision, c.size_mb))
+    elif sort_by == "size":
+        viable.sort(key=lambda c: (c.size_mb, not c.runnable_now, c.vision))
+    else:
+        # Sort viable: runnable first, then GPU before CPU, then smaller size
+        viable.sort(key=lambda c: (not c.runnable_now, c.vision, c.device != "gpu", c.size_mb))
     return viable, rejected

@@ -26,8 +26,9 @@ def apply_selection_and_cleanup(
     hardware_dict: dict[str, Any],
     cache_root: Path | str = "models_cache",
     config_path: Path | str = "config/active_models.json",
+    cleanup_unselected: bool = True,
 ) -> dict[str, Any]:
-    """Persist selected winners to active_models.json and delete unselected cached models."""
+    """Persist selected winners to active_models.json and optionally delete unselected cached models."""
     cache_dir = Path(cache_root)
     cfg_file = Path(config_path)
     cfg_file.parent.mkdir(parents=True, exist_ok=True)
@@ -37,12 +38,13 @@ def apply_selection_and_cleanup(
 
     deleted: list[dict[str, Any]] = []
     freed_total_mb = 0.0
-    for entry in list_cached_candidates(cache_dir):
-        cid = entry["candidate_id"]
-        if cid not in keep_ids:
-            freed = delete_candidate_cache(cid, cache_dir)
-            freed_total_mb += freed
-            deleted.append({"candidate_id": cid, "freed_mb": freed})
+    if cleanup_unselected:
+        for entry in list_cached_candidates(cache_dir):
+            cid = entry["candidate_id"]
+            if cid not in keep_ids:
+                freed = delete_candidate_cache(cid, cache_dir)
+                freed_total_mb += freed
+                deleted.append({"candidate_id": cid, "freed_mb": freed})
 
     def _model_entry(cid: str | None) -> dict[str, Any] | None:
         if not cid:
