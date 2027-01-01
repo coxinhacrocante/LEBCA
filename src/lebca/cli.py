@@ -338,6 +338,7 @@ def _cmd_app(args: argparse.Namespace) -> int:
 
 def _cmd_plan(args: argparse.Namespace) -> int:
     from .agent_loop import AgentRunner
+    from .firefox_adapter import VisibleFirefoxAdapter
     from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
     from .plan_store import PlanStore, build_live_wikipedia_mission_plan, build_nutrients_demo_plan
     from .system1 import DeterministicSimEngine, load_text_engine
@@ -346,7 +347,12 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     plan_dict = build_live_wikipedia_mission_plan() if args.preset == "live_wiki" else build_nutrients_demo_plan()
     obj_id = store.create_plan_from_dict(plan_dict)
     engine = load_text_engine(".", candidate_id=args.model_id) if args.engine == "laya_onnx" else DeterministicSimEngine()
-    adapter = LiveHTTPBrowserAdapter() if args.adapter == "live_http" else SimulatedBrowserAdapter()
+    if args.adapter == "firefox_visible":
+        adapter = VisibleFirefoxAdapter(keep_open=args.keep_open)
+    elif args.adapter == "live_http":
+        adapter = LiveHTTPBrowserAdapter()
+    else:
+        adapter = SimulatedBrowserAdapter()
     try:
         runner = AgentRunner(store=store, engine=engine, adapter=adapter, memory_window=args.memory_window)
         console.print(f"[bold cyan]Executando plano {obj_id}[/bold cyan] (engine={engine.engine_name}, adapter={args.adapter}, mem_window={args.memory_window})...")
@@ -375,6 +381,7 @@ def _cmd_mcp(_args: argparse.Namespace) -> int:
 
 def _cmd_ask(args: argparse.Namespace) -> int:
     from .agent_loop import AgentRunner
+    from .firefox_adapter import VisibleFirefoxAdapter
     from .llm_protocol import generate_plan_with_llm
     from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
     from .plan_store import PlanStore
@@ -390,7 +397,12 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     store = PlanStore("data/lebca_plans.db")
     obj_id = store.create_plan_from_dict(gen["plan"])
     engine = load_text_engine(".", candidate_id=args.model_id) if args.engine == "laya_onnx" else DeterministicSimEngine()
-    adapter = LiveHTTPBrowserAdapter() if args.adapter == "live_http" else SimulatedBrowserAdapter()
+    if args.adapter == "firefox_visible":
+        adapter = VisibleFirefoxAdapter(keep_open=args.keep_open)
+    elif args.adapter == "live_http":
+        adapter = LiveHTTPBrowserAdapter()
+    else:
+        adapter = SimulatedBrowserAdapter()
     try:
         runner = AgentRunner(store=store, engine=engine, adapter=adapter, memory_window=args.memory_window)
         console.print(f"[bold cyan]Plano {obj_id}[/bold cyan] ({gen['provider']} / {gen['model']}) -> {len(gen['plan']['steps'])} passos")
@@ -469,7 +481,8 @@ def build_parser() -> argparse.ArgumentParser:
     pplan = sub.add_parser("plan", help="Executa o motor hierárquico em 3 níveis (Fase 3)")
     pplan.add_argument("preset", choices=["demo", "live_wiki"], help="Plano a executar")
     pplan.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
-    pplan.add_argument("--adapter", choices=["simulated", "live_http"], default="simulated")
+    pplan.add_argument("--adapter", choices=["simulated", "live_http", "firefox_visible"], default="simulated")
+    pplan.add_argument("--keep-open", action="store_true", help="Manter Firefox visível aberto após concluir")
     pplan.add_argument("--model-id", default=None, help="Candidate ID específico em models_cache/")
     pplan.add_argument("--memory-window", type=int, default=30)
     pplan.set_defaults(func=_cmd_plan)
@@ -484,7 +497,8 @@ def build_parser() -> argparse.ArgumentParser:
     pask.add_argument("--api-key", default=None)
     pask.add_argument("--base-url", default=None)
     pask.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
-    pask.add_argument("--adapter", choices=["simulated", "live_http"], default="simulated")
+    pask.add_argument("--adapter", choices=["simulated", "live_http", "firefox_visible"], default="simulated")
+    pask.add_argument("--keep-open", action="store_true", help="Manter Firefox visível aberto após concluir")
     pask.add_argument("--model-id", default=None, help="Candidate ID específico em models_cache/")
     pask.add_argument("--memory-window", type=int, default=30)
     pask.set_defaults(func=_cmd_ask)

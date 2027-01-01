@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import re
 from typing import Any, Protocol
 from urllib.parse import quote_plus, urljoin
 
 import httpx
 from lxml import html
+
+_WIKI_CIT_RE = re.compile(r"\[\d+\]")
 
 _CURATED_KNOWLEDGE: dict[str, str] = {
     "carboidratos": (
@@ -276,9 +279,11 @@ class LiveHTTPBrowserAdapter:
         paragraphs_per_view: int = 2,
         http_client: Any = None,
         timeout: float = 20.0,
+        max_paragraphs: int = 6,
     ) -> None:
         self.wiki_lang = wiki_lang
         self.paragraphs_per_view = max(1, int(paragraphs_per_view))
+        self.max_paragraphs = max(2, int(max_paragraphs))
         self._owns_client = http_client is None
         self._client = http_client or httpx.Client(
             headers={"User-Agent": "LEBCA-Agent/0.5 (https://github.com/coxinhacrocante/LEBCA)"},
@@ -299,6 +304,7 @@ class LiveHTTPBrowserAdapter:
             "search_results": [],
             "paragraphs": [],
             "scroll_offset": 0,
+            "scrolled": False,
             "extracted": False,
         }
 
@@ -401,29 +407,27 @@ class LiveHTTPBrowserAdapter:
         ptype = t["page_type"]
         topic = cursor["topic"]
         step_title = cursor["step_title"]
-        base_actions = {
-            "goto_wikipedia": "Open Wikipedia homepage to start searching",
-            "search_wikipedia": "Submit a search query on Wikipedia",
-            "scroll_page": "Scroll down the current article",
-            "extract_and_save": "Extract and save visible article text",
-            "open_new_tab": "Open a new blank tab",
-        }
 
         if ptype == "blank":
-            state_text = (
-                f"Browser is on a blank tab (about:blank). Objective: {step_title}. "
-                f"Topic: {topic}. Recent memory: {mem_text}"
+            return (
+                f"Browser is on a blank tab (about:blank). Objective: {step_title}. Open Wikipedia first.",
+                "Choose the browser action to open Wikipedia.",
+                {
+                    "goto_wikipedia": "Open Wikipedia homepage to start searching",
+                    "open_new_tab": "Open another blank tab",
+                },
             )
-            instructions = "Choose the next browser action to begin researching on Wikipedia."
-            return state_text, instructions, base_actions
 
         if ptype == "home":
-            state_text = (
-                f"Browser is on Wikipedia Main Page ({obs.url}) with an empty search box. "
-                f"Ready to search for '{topic}'. Step goal: {step_title}. Recent memory: {mem_text}"
+            return (
+                f"Browser is on Wikipedia Main Page ({obs.url}). Search box is ready for '{topic}'. Step goal: {step_title}.",
+                f"Choose the action to search Wikipedia for '{topic}'.",
+                {
+                    "search_wikipedia": f"Type '{topic}' in Wikipedia search box and submit",
+                    "goto_wikipedia": "Reload Wikipedia homepage",
+                    "open_new_tab": "Open a new blank tab",
+                },
             )
-            instructions = f"Choose the next browser action to search Wikipedia for '{topic}'."
-            return state_text, instructions, base_actions
 
         if ptype == "search_results":
             results = t["search_results"][:5]
@@ -438,39 +442,39 @@ class LiveHTTPBrowserAdapter:
             criteria = {f"click_link_{i}": f"{r['title']} ({r['href_path']})" for i, r in enumerate(results, start=1)}
             return state_text, instructions, criteria
 
-        if t["extracted"]:
-            state_text = (
-                f"Article '{obs.title}' ({obs.url}). Target information was already extracted and saved for '{topic}'. "
-                f"Substep: '{cursor['substep_label']}'. Ready for the next step."
+        if not t.get("scrolled"):
+            return (
+                f"Opened article '{obs.title}' ({obs.url}) with {len(t['paragraphs'])} paragraphs. We need to scroll down first to inspect paragraphs for: {step_title}.",
+                "Choose the action to scroll down and inspect the article paragraphs.",
+                {
+                    "scroll_page": "Scroll down the Wikipedia article to read its paragraphs",
+                    "open_new_tab": "Abandon article and open a blank tab",
+                },
             )
-            instructions = "The target text is already saved. Which action should be taken next?"
-            criteria = {
-                "open_new_tab": "Open a new blank browser tab to proceed to the next step",
-                "scroll_page": "Scroll down the current article",
-                "extract_and_save": "Extract text again from the current article",
-            }
-            return state_text, instructions, criteria
 
-        state_text = (
-            f"Target info to find: {step_title}\n"
-            f"Article: {obs.title} ({obs.url})\n"
-            f"Currently visible text on screen ({'more text below' if not obs.scrolled_to_bottom else 'end of article'}):\n"
-            f"{obs.visible_text}"
+        if not t["extracted"]:
+            clean_paras = [_WIKI_CIT_RE.sub("", p).strip() for p in t["paragraphs"][: self.max_paragraphs]]
+            if not clean_paras:
+                return (
+                    f"Article '{obs.title}' has no body paragraphs available.",
+                    "Choose the next action.",
+                    {"open_new_tab": "Open a new blank tab"},
+                )
+            para_block = "\n".join(f"[P{i}] {p}" for i, p in enumerate(clean_paras))
+            return (
+                f"Article: {obs.title}. Target info to find: {step_title}.\nParagraphs on page:\n{para_block}",
+                f"Which paragraph (P0 to P{len(clean_paras) - 1}) directly answers: {step_title}?",
+                {f"extract_p{i}": f"Paragraph {i}: {p[:85]}" for i, p in enumerate(clean_paras)},
+            )
+
+        return (
+            f"Extraction finished and saved for '{topic}' from '{obs.title}'. Ready to open a new blank tab for the next step.",
+            "Choose the action to open a new blank browser tab for the next step.",
+            {
+                "open_new_tab": "Open a new blank browser tab for the next research topic",
+                "goto_wikipedia": "Stay in this tab and reload Wikipedia homepage",
+            },
         )
-        if not obs.scrolled_to_bottom:
-            instructions = "Based strictly on the visible text on screen, should we scroll_page or extract_and_save?"
-            criteria = {
-                "scroll_page": f"The target information ({step_title}) is NOT in the visible text yet; scroll down to read more paragraphs",
-                "extract_and_save": f"The target information ({step_title}) IS already present in the visible text; extract and save it now",
-            }
-            return state_text, instructions, criteria
-
-        instructions = "Reached the bottom of the article. Choose whether to extract_and_save the visible text or open_new_tab."
-        criteria = {
-            "extract_and_save": "Extract and save the best available visible text from the article",
-            "open_new_tab": "Skip extraction and open a new blank tab",
-        }
-        return state_text, instructions, criteria
 
     def execute(self, action: str, text: str | None = None) -> ActionResult:
         t = self._tab
@@ -494,6 +498,7 @@ class LiveHTTPBrowserAdapter:
             return ActionResult(True, action, f"Abriu {str(resp.url)}")
 
         if action in ("search_wikipedia", "type_search"):
+            was_blank = t["page_type"] == "blank"
             topic = (text or t["topic"] or "Wikipedia").strip()
             t["topic"] = topic
             search_url = f"https://{self.wiki_lang}.wikipedia.org/w/index.php?search={quote_plus(topic)}"
@@ -511,6 +516,7 @@ class LiveHTTPBrowserAdapter:
                             "search_results": [],
                             "paragraphs": paragraphs,
                             "scroll_offset": 0,
+                            "scrolled": False,
                             "extracted": False,
                         }
                     )
@@ -518,7 +524,7 @@ class LiveHTTPBrowserAdapter:
                         True,
                         action,
                         f"Pesquisou '{topic}' (redirecionado direto para '{t['title']}', {len(paragraphs)} parágrafos)",
-                        extra_substeps_to_check=1,
+                        extra_substeps_to_check=(2 if was_blank else 1),
                     )
 
             results = self._parse_search_results(resp.text, final_url)
@@ -532,10 +538,16 @@ class LiveHTTPBrowserAdapter:
                     "search_results": results,
                     "paragraphs": [],
                     "scroll_offset": 0,
+                    "scrolled": False,
                     "extracted": False,
                 }
             )
-            return ActionResult(True, action, f"Pesquisou '{topic}' na Wikipedia ({len(results)} resultados)")
+            return ActionResult(
+                True,
+                action,
+                f"Pesquisou '{topic}' na Wikipedia ({len(results)} resultados)",
+                extra_substeps_to_check=(1 if was_blank else 0),
+            )
 
         if action.startswith("click_link_") or action == "click_wikipedia":
             results = t["search_results"]
@@ -560,6 +572,7 @@ class LiveHTTPBrowserAdapter:
                     "page_type": "article",
                     "paragraphs": paragraphs,
                     "scroll_offset": 0,
+                    "scrolled": False,
                     "extracted": False,
                 }
             )
@@ -569,29 +582,34 @@ class LiveHTTPBrowserAdapter:
             if t["page_type"] != "article" or not t["paragraphs"]:
                 return ActionResult(False, action, "Página atual não é um artigo rolável", completes_substep=False)
             total = len(t["paragraphs"])
+            t["scrolled"] = True
             if t["scroll_offset"] + self.paragraphs_per_view < total:
                 t["scroll_offset"] += self.paragraphs_per_view
-                _, start, end_idx, _ = self._viewport_slice(t)
-                return ActionResult(
-                    True,
-                    action,
-                    f"Rolou para parágrafos {start}-{end_idx} de {total}",
-                    completes_substep=False,
-                )
-            return ActionResult(True, action, "Já no final do artigo", completes_substep=False)
+            return ActionResult(
+                True,
+                action,
+                f"Rolou artigo '{t['title']}' ({total} parágrafos carregados)",
+                completes_substep=True,
+            )
 
-        if action == "extract_and_save":
+        if action.startswith("extract_p") or action == "extract_and_save":
             if t["page_type"] != "article" or not t["paragraphs"]:
                 return ActionResult(False, action, "Nenhum artigo carregado para extrair", completes_substep=False)
+            idx = 0
+            if action.startswith("extract_p"):
+                try:
+                    idx = max(0, int(action.replace("extract_p", "")))
+                except ValueError:
+                    idx = 0
+            idx = min(idx, len(t["paragraphs"]) - 1)
             topic = t["topic"] or text or t["title"]
-            viewport, start, end_idx, _ = self._viewport_slice(t)
-            content = f"[{t['title']} | {t['url']}]\n" + "\n\n".join(viewport)
+            content = f"[{t['title']} | {t['url']} | P{idx}]\n{t['paragraphs'][idx]}"
             self.saved_notes[topic] = content
             t["extracted"] = True
             return ActionResult(
                 True,
                 action,
-                f"Texto real extraído de '{t['title']}' (P{start}-P{end_idx})",
+                f"Capturou P{idx} real de '{t['title']}'",
                 extracted_text=content,
                 completes_substep=True,
             )

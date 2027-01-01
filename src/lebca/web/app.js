@@ -412,7 +412,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ preset: "live_wikipedia" }),
       });
-      document.getElementById("planAdapterSelect").value = "live_http";
+      document.getElementById("planAdapterSelect").value = "firefox_visible";
       await loadPlans(created.objective_id);
     });
     document.getElementById("toggleJsonPlanBtn").addEventListener("click", () => {
@@ -539,7 +539,12 @@
     const { job_id } = await api(`/api/plans/${state.currentObjectiveId}/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ engine, adapter, memory_window: mem }),
+      body: JSON.stringify({
+        engine,
+        adapter,
+        keep_browser_open: adapter === "firefox_visible",
+        memory_window: mem,
+      }),
     });
     const es = new EventSource(`/api/plans/events/${job_id}`);
     es.onmessage = async (ev) => {

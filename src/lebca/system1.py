@@ -258,8 +258,14 @@ class DeterministicSimEngine:
             chosen = "click_wikipedia"
         elif "wikipedia search results" in lower_state and "click_link_1" in labels:
             chosen = "click_link_1"
-        elif "already extracted and saved" in lower_state and "open_new_tab" in labels:
+        elif ("already extracted and saved" in lower_state or "extraction finished and saved" in lower_state) and "open_new_tab" in labels:
             chosen = "open_new_tab"
+        elif "we need to scroll down first" in lower_state and "scroll_page" in labels:
+            chosen = "scroll_page"
+        elif "paragraphs on page:" in lower_state:
+            ep = next((lbl for lbl in labels if lbl.startswith("extract_p")), None)
+            if ep:
+                chosen = ep
         elif ("wikipedia.org" in lower_state or "currently visible text on screen" in lower_state) and "more text below" in lower_state and "scroll_page" in labels:
             chosen = "scroll_page"
         elif ("wikipedia.org" in lower_state or "currently visible text on screen" in lower_state) and "extract_and_save" in labels:

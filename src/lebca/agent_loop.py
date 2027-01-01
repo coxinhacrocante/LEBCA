@@ -113,6 +113,15 @@ class AgentRunner:
             same_streak = (same_streak + 1) if decision.chosen == last_action else 1
             last_action = decision.chosen
 
+            if hasattr(self.adapter, "show_decision_hud"):
+                self.adapter.show_decision_hud(
+                    iteration,
+                    decision.chosen,
+                    decision.confidence,
+                    cursor["step_title"],
+                    decision.engine_name,
+                )
+
             productive_scroll = (
                 has_prompt_builder
                 and decision.chosen == "scroll_page"
@@ -201,6 +210,8 @@ class AgentRunner:
                     }
                 )
             if next_cursor is None:
+                if hasattr(self.adapter, "show_mission_complete_hud"):
+                    self.adapter.show_mission_complete_hud(f"Missão concluída em {iterations_run} iterações!")
                 if on_event:
                     on_event({"type": "complete", "snapshot": updated_snap})
                 return {"status": "done", "iterations": iterations_run, "snapshot": updated_snap}

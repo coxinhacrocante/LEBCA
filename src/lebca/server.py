@@ -28,6 +28,7 @@ from .downloader import delete_candidate_cache, download_candidate, list_cached_
 from .hardware import HardwareProfile, detect_hardware, simulate_hardware
 from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_plan_with_llm
 from .mcp_server import LEBCAMCPServer, MCP_TOOLS, generate_mcp_client_configs
+from .firefox_adapter import VisibleFirefoxAdapter
 from .perception import LiveHTTPBrowserAdapter, PlaywrightBrowserAdapter, SimulatedBrowserAdapter
 from .plan_store import PlanStore, build_live_wikipedia_mission_plan, build_nutrients_demo_plan
 from .selector import apply_selection_and_cleanup
@@ -64,8 +65,9 @@ class PlanCreateRequest(BaseModel):
 
 class PlanRunRequest(BaseModel):
     engine: str = "simulated"  # "simulated" | "laya_onnx"
-    adapter: str = "simulated"  # "simulated" | "live_http" | "playwright"
+    adapter: str = "simulated"  # "simulated" | "live_http" | "firefox_visible" | "playwright"
     candidate_id: str | None = None
+    keep_browser_open: bool = False
     memory_window: int = Field(default=30, ge=5, le=100)
     max_iterations: int = Field(default=40, ge=1, le=200)
 
@@ -492,7 +494,9 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
         plan_jobs[job_id] = job_state
 
         def _worker() -> None:
-            if body.adapter == "live_http":
+            if body.adapter == "firefox_visible":
+                adapter = VisibleFirefoxAdapter(keep_open=body.keep_browser_open)
+            elif body.adapter == "live_http":
                 adapter = LiveHTTPBrowserAdapter()
             elif body.adapter == "playwright":
                 adapter = PlaywrightBrowserAdapter()

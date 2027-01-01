@@ -66,7 +66,8 @@ def build_live_wikipedia_mission_plan() -> dict[str, Any]:
                     "Abrir Wikipedia",
                     "Pesquisar tópico na Wikipedia",
                     "Selecionar link relevante nos resultados",
-                    "Ler artigo rolando até encontrar a informação alvo e coletar texto",
+                    "Rolar artigo para inspecionar os parágrafos",
+                    "Identificar e extrair o parágrafo com a informação alvo",
                     "Abrir nova aba",
                 ],
             }

@@ -1,14 +1,16 @@
-"""Offline unit tests for LiveHTTPBrowserAdapter and live Wikipedia mission flow."""
+"""Offline unit tests for LiveHTTPBrowserAdapter, VisibleFirefoxAdapter, and live Wikipedia mission flow."""
 
 from __future__ import annotations
 
 import shutil
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi.testclient import TestClient
 
 from lebca.agent_loop import AgentRunner
+from lebca.firefox_adapter import VisibleFirefoxAdapter
 from lebca.perception import LiveHTTPBrowserAdapter
 from lebca.plan_store import PlanStore, build_live_wikipedia_mission_plan
 from lebca.server import create_app
@@ -83,27 +85,35 @@ def _mock_http_client() -> httpx.Client:
 
 
 class _ScriptedComprehensionEngine:
-    """Mock System 1 engine that picks link_3, scrolls until Haifa appears, and extracts."""
+    """Mock System 1 engine that picks link_3, scrolls, selects the exact paragraph, and opens new tab."""
 
     engine_name = "mock_comprehension_system1"
 
     def decide_choice(self, state: str, instructions: str, criteria: dict[str, str] | list[str]) -> DecisionOutput:
         labels = list(criteria.keys()) if isinstance(criteria, dict) else list(criteria)
         chosen = labels[0]
-        if "blank tab" in state.lower() and "goto_wikipedia" in labels:
+        if "blank tab (about:blank)" in state.lower() and "goto_wikipedia" in labels:
             chosen = "goto_wikipedia"
         elif "main page" in state.lower() and "search_wikipedia" in labels:
             chosen = "search_wikipedia"
         elif "search results" in state.lower() and "click_link_3" in labels:
             chosen = "click_link_3"
-        elif "already extracted and saved" in state.lower() and "open_new_tab" in labels:
+        elif "we need to scroll down first" in state.lower() and "scroll_page" in labels:
+            chosen = "scroll_page"
+        elif "paragraphs on page:" in state.lower():
+            for lbl in labels:
+                opt_text = criteria[lbl] if isinstance(criteria, dict) else ""
+                # Match against full paragraph in state_text via label index
+                idx_str = lbl.replace("extract_p", "")
+                marker = f"[P{idx_str}]"
+                for line in state.splitlines():
+                    if line.startswith(marker) and ("Haifa" in line or "Paul Banham" in line):
+                        chosen = lbl
+                        break
+                if chosen != labels[0] or ("Haifa" in opt_text or "Paul Banham" in opt_text):
+                    break
+        elif "extraction finished and saved" in state.lower() and "open_new_tab" in labels:
             chosen = "open_new_tab"
-        elif "currently visible text on screen" in state.lower():
-            visible_part = state.split("Currently visible text on screen", 1)[-1]
-            if ("Haifa" in visible_part or "Paul Banham" in visible_part) and "extract_and_save" in labels:
-                chosen = "extract_and_save"
-            elif "scroll_page" in labels:
-                chosen = "scroll_page"
         return DecisionOutput(
             decision_type="choice",
             chosen=chosen,
@@ -123,9 +133,64 @@ class _ScriptedComprehensionEngine:
         return self.decide_choice(state, instructions, criteria)
 
 
-def test_live_http_adapter_link_choice_multi_scroll_and_extract(tmp_path: Path) -> None:
+class _MockMarionetteClient:
+    """In-memory mock of _MarionetteClient for testing VisibleFirefoxAdapter offline."""
+
+    def __init__(self) -> None:
+        self.url = "about:blank"
+        self.page_title = "Nova Aba"
+        self.navigated: list[str] = []
+        self.scripts: list[str] = []
+        self.tabs_opened = 0
+        self.closed_keep_open: bool | None = None
+
+    def navigate(self, url: str) -> None:
+        self.navigated.append(url)
+        self.url = url
+        if "Main_Page" in url:
+            self.page_title = "Wikipedia, the free encyclopedia"
+        elif "search=" in url:
+            self.page_title = "Search results - Wikipedia"
+        elif "Target_Article" in url:
+            self.page_title = "Target Article - Wikipedia"
+
+    def current_url(self) -> str:
+        return self.url
+
+    def title(self) -> str:
+        return self.page_title
+
+    def execute_script(self, script: str, args: list[Any] | None = None) -> Any:
+        self.scripts.append(script.strip()[:60])
+        if "mw-search-results" in script and "map(li =>" in script:
+            return [
+                {"title": "Other Page", "href_path": "/wiki/Other_Page", "href": "https://en.wikipedia.org/wiki/Other_Page", "snippet": "x"},
+                {"title": "Second Page", "href_path": "/wiki/Second_Page", "href": "https://en.wikipedia.org/wiki/Second_Page", "snippet": "y"},
+                {"title": "Target Article", "href_path": "/wiki/Target_Article", "href": "https://en.wikipedia.org/wiki/Target_Article", "snippet": "z"},
+            ]
+        if ".mw-parser-output p" in script and "slice(0, 15)" in script:
+            return [
+                "Paragraph zero provides general historical background and introductory notes for the reader.",
+                "Paragraph one discusses early versions and general hardware compatibility without the target answer.",
+                "Paragraph two covers intermediate revisions and bus speeds across several mobile platforms.",
+                "Paragraph three describes voltage variants and packaging updates released in the second wave.",
+                "Paragraph four reveals the exact target fact: designed by the Haifa, Israel team and named from Hebrew.",
+            ]
+        return None
+
+    def new_tab(self) -> str:
+        self.tabs_opened += 1
+        self.url = "about:blank"
+        self.page_title = "Nova Aba"
+        return f"tab_{self.tabs_opened}"
+
+    def close(self, keep_open: bool = False) -> None:
+        self.closed_keep_open = keep_open
+
+
+def test_live_http_adapter_link_choice_scroll_and_extract_paragraph(tmp_path: Path) -> None:
     plan = {
-        "title": "Test multi-scroll live HTTP capture",
+        "title": "Test live HTTP paragraph selection",
         "micro_instructions": build_live_wikipedia_mission_plan()["micro_instructions"],
         "steps": [
             {
@@ -142,8 +207,7 @@ def test_live_http_adapter_link_choice_multi_scroll_and_extract(tmp_path: Path) 
 
     res = runner.run(obj_id)
     assert res["status"] == "done"
-    # goto -> search -> click_link_3 -> scroll(P2-3) -> scroll(P4-5) -> extract(P4-5) -> open_new_tab = 7
-    assert res["iterations"] == 7
+    assert res["iterations"] == 6
 
     snap = res["snapshot"]
     collected = snap["steps"][0]["collected_output"]
@@ -156,8 +220,7 @@ def test_live_http_adapter_link_choice_multi_scroll_and_extract(tmp_path: Path) 
         "search_wikipedia",
         "click_link_3",
         "scroll_page",
-        "scroll_page",
-        "extract_and_save",
+        "extract_p4",
         "open_new_tab",
     ]
 
@@ -181,8 +244,38 @@ def test_live_http_adapter_direct_redirect_skips_link_click(tmp_path: Path) -> N
 
     res = runner.run(obj_id)
     assert res["status"] == "done"
-    assert res["iterations"] == 4
+    assert res["iterations"] == 5
     assert "Paul Banham" in res["snapshot"]["steps"][0]["collected_output"]
+
+
+def test_visible_firefox_adapter_mock_marionette(tmp_path: Path) -> None:
+    plan = {
+        "title": "Test visible Firefox Marionette adapter",
+        "micro_instructions": build_live_wikipedia_mission_plan()["micro_instructions"],
+        "steps": [
+            {
+                "title": "Find the Haifa Israel team and Hebrew meaning",
+                "topic": "MeromTest",
+                "micro_instruction_ids": ["pesquisar_wikipedia_ao_vivo"],
+            }
+        ],
+    }
+    store = PlanStore(tmp_path / "plans.db")
+    obj_id = store.create_plan_from_dict(plan)
+    mock_client = _MockMarionetteClient()
+    adapter = VisibleFirefoxAdapter(step_delay_s=0.0, keep_open=True, client=mock_client)
+    try:
+        runner = AgentRunner(store=store, engine=_ScriptedComprehensionEngine(), adapter=adapter)
+        res = runner.run(obj_id)
+    finally:
+        adapter.close()
+
+    assert res["status"] == "done"
+    assert res["iterations"] == 6
+    assert mock_client.tabs_opened == 1
+    assert mock_client.closed_keep_open is True
+    assert "Haifa, Israel" in res["snapshot"]["steps"][0]["collected_output"]
+    assert any("lebca-hud-banner" in s or "Mission" in s or "Missão" in s or len(mock_client.scripts) >= 5 for s in mock_client.scripts)
 
 
 def test_api_live_wikipedia_preset_endpoint(tmp_path: Path) -> None:

@@ -9,6 +9,7 @@ from typing import Any
 
 from .agent_loop import AgentRunner
 from .hardware import detect_hardware
+from .firefox_adapter import VisibleFirefoxAdapter
 from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_offline_plan
 from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
 from .plan_store import PlanStore
@@ -46,7 +47,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "objective_id": {"type": "string"},
                 "memory_window": {"type": "integer", "default": 30},
                 "engine": {"type": "string", "enum": ["simulated", "laya_onnx"], "default": "simulated"},
-                "adapter": {"type": "string", "enum": ["simulated", "live_http"], "default": "simulated"},
+                "adapter": {"type": "string", "enum": ["simulated", "live_http", "firefox_visible"], "default": "simulated"},
             },
             "required": ["objective_id"],
         },
@@ -60,7 +61,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
                 "objective_id": {"type": "string"},
                 "memory_window": {"type": "integer", "default": 30},
                 "engine": {"type": "string", "enum": ["simulated", "laya_onnx"], "default": "simulated"},
-                "adapter": {"type": "string", "enum": ["simulated", "live_http"], "default": "simulated"},
+                "adapter": {"type": "string", "enum": ["simulated", "live_http", "firefox_visible"], "default": "simulated"},
             },
             "required": ["objective_id"],
         },
@@ -158,7 +159,12 @@ class LEBCAMCPServer:
             eng_name = str(args.get("engine", "simulated"))
             adp_name = str(args.get("adapter", "simulated"))
             eng = load_text_engine(self.root) if eng_name == "laya_onnx" else DeterministicSimEngine()
-            adp = LiveHTTPBrowserAdapter() if adp_name == "live_http" else SimulatedBrowserAdapter()
+            if adp_name == "firefox_visible":
+                adp = VisibleFirefoxAdapter()
+            elif adp_name == "live_http":
+                adp = LiveHTTPBrowserAdapter()
+            else:
+                adp = SimulatedBrowserAdapter()
             try:
                 runner = AgentRunner(self.store, eng, adp, memory_window=win)
                 return runner.run(obj_id)
