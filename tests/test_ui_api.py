@@ -45,8 +45,12 @@ def test_ui_static_and_status(tmp_path: Path) -> None:
     r_html = client.get("/")
     assert r_html.status_code == 200
     assert "LEBCA" in r_html.text
+    for expected in ("planGraphHost", "planMemWindow", 'min="5"', 'max="100"', "saveResultTxtBtn", "debugModeToggle", "info-popover"):
+        assert expected in r_html.text
+    for removed in ("planSelector", "agentTextModel"):
+        assert removed not in r_html.text
 
-    for asset in ("/static/styles.css", "/static/charts.js", "/static/app.js"):
+    for asset in ("/static/styles.css", "/static/charts.js", "/static/graph.js", "/static/app.js"):
         assert client.get(asset).status_code == 200
 
     st = client.get("/api/status").json()

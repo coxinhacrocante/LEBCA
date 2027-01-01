@@ -210,9 +210,16 @@ def test_live_http_adapter_link_choice_scroll_and_extract_paragraph(tmp_path: Pa
     adapter = LiveHTTPBrowserAdapter(paragraphs_per_view=2, http_client=_mock_http_client())
     runner = AgentRunner(store=store, engine=_ScriptedComprehensionEngine(), adapter=adapter, stall_limit=3)
 
-    res = runner.run(obj_id)
+    events: list[dict[str, Any]] = []
+    res = runner.run(obj_id, on_event=events.append)
     assert res["status"] == "done"
     assert res["iterations"] == 6
+    thinking_events = [e for e in events if e.get("type") == "thinking"]
+    tick_events = [e for e in events if e.get("type") == "step_tick"]
+    assert len(thinking_events) == 6
+    assert all("cursor" in e and e["cursor"] is not None for e in thinking_events)
+    assert len(tick_events) == 6
+    assert all("cursor" in e and "next_cursor" in e for e in tick_events)
 
     snap = res["snapshot"]
     collected = snap["steps"][0]["collected_output"]

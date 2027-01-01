@@ -10,7 +10,10 @@
     currentReportData: null,
     cacheEntries: [],
     currentObjectiveId: null,
+    currentSnapshot: null,
     browserCaps: null,
+    debugMode: false,
+    liveState: { phase: "idle", activeCursor: null, lastTick: null, selectedStepId: null },
   };
 
   async function api(url, opts = {}) {
@@ -31,7 +34,12 @@
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tabName}`));
     if (tabName === "models") loadModelsAndCache();
     if (tabName === "benchmark" && !state.currentReportData) loadReports();
-    if (tabName === "agent") { loadPlans(); loadVisionSnapshot(); loadBrowserCapabilities(); }
+    if (tabName === "agent") {
+      renderCurrentWorkspace();
+      loadVisionSnapshot();
+      loadBrowserCapabilities();
+      loadEngineOptions();
+    }
     if (tabName === "mcp") loadMcpTab();
   }
 
@@ -52,8 +60,6 @@
       document.getElementById("pillTextModel").textContent = tName;
       document.getElementById("pillVisionModel").textContent = vName;
       document.getElementById("pillRam").textContent = `${(s.ram_used_mb / 1024).toFixed(1)}/${(s.ram_total_mb / 1024).toFixed(1)} GB`;
-      document.getElementById("agentTextModel").textContent = state.activeModels.text_model?.candidate_id || "—";
-      document.getElementById("agentVisionModel").textContent = state.activeModels.vision_model?.candidate_id || "—";
     } catch {}
   }
 
@@ -398,14 +404,18 @@
       }
     });
 
-    // Phase 3 Agent Tab
+    // Phase 3 Agent Tab (current research + debug toggle + memory slider + .txt export)
+    document.getElementById("debugModeToggle").addEventListener("change", (e) => {
+      state.debugMode = Boolean(e.target.checked);
+      syncDebugControls();
+    });
     document.getElementById("createDemoPlanBtn").addEventListener("click", async () => {
       const created = await api("/api/plans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ preset: "nutrients" }),
       });
-      await loadPlans(created.objective_id);
+      await setCurrentPlan(created.objective_id);
     });
     document.getElementById("createLivePlanBtn").addEventListener("click", async () => {
       const created = await api("/api/plans", {
@@ -413,10 +423,8 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ preset: "live_wikipedia" }),
       });
-      await loadPlans(created.objective_id);
+      await setCurrentPlan(created.objective_id);
     });
-    document.getElementById("planNavTechSelect").addEventListener("change", syncNavControls);
-    document.getElementById("planHeadlessToggle").addEventListener("change", syncNavControls);
     document.getElementById("toggleJsonPlanBtn").addEventListener("click", () => {
       document.getElementById("jsonPlanDrawer").classList.toggle("hidden");
     });
@@ -428,9 +436,24 @@
         body: JSON.stringify({ plan }),
       });
       document.getElementById("jsonPlanDrawer").classList.add("hidden");
-      await loadPlans(created.objective_id);
+      await setCurrentPlan(created.objective_id);
     });
-    document.getElementById("planSelector").addEventListener("change", (e) => loadPlanDetail(e.target.value));
+    document.getElementById("clearPlanViewBtn").addEventListener("click", () => {
+      state.currentObjectiveId = null;
+      state.currentSnapshot = null;
+      state.liveState = { phase: "idle", activeCursor: null, lastTick: null, selectedStepId: null };
+      renderCurrentWorkspace();
+    });
+    document.getElementById("saveResultTxtBtn").addEventListener("click", exportCurrentResultTxt);
+    document.getElementById("planMemWindow").addEventListener("input", async (e) => {
+      const val = parseInt(e.target.value, 10) || 30;
+      document.getElementById("planMemValue").textContent = `${val} entradas`;
+      if (state.currentObjectiveId && state.liveState.phase !== "thinking" && state.liveState.phase !== "running") {
+        await setCurrentPlan(state.currentObjectiveId);
+      }
+    });
+    document.getElementById("planNavTechSelect").addEventListener("change", syncNavControls);
+    document.getElementById("planHeadlessToggle").addEventListener("change", syncNavControls);
     document.getElementById("runPlanBtn").addEventListener("click", runCurrentPlan);
     document.getElementById("stopPlanBtn").addEventListener("click", async () => {
       if (state.currentObjectiveId) {
@@ -449,11 +472,15 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt, provider, api_key: apiKey, auto_save: true }),
       });
-      await loadPlans(res.objective_id);
+      await setCurrentPlan(res.objective_id);
     });
     document.getElementById("refreshVisionBtn").addEventListener("click", loadVisionSnapshot);
     document.getElementById("decideVisionBtn").addEventListener("click", decideVision);
     document.getElementById("runMcpToolBtn").addEventListener("click", runMcpToolTest);
+
+    window.addEventListener("resize", () => {
+      LEBCAGraph.redrawEdges(document.getElementById("planGraphHost"));
+    });
 
     window.addEventListener("keydown", (e) => {
       if (e.ctrlKey && e.key >= "1" && e.key <= "5") {
@@ -466,49 +493,51 @@
     });
   }
 
-  async function loadPlans(preferId = null) {
-    const { plans } = await api("/api/plans");
-    const sel = document.getElementById("planSelector");
-    sel.innerHTML = plans.map((p) => `<option value="${p.id}">${p.title.slice(0, 44)} (${p.steps_done}/${p.steps_total})</option>`).join("");
-    const target = preferId || plans[0]?.id || null;
-    if (target) {
-      sel.value = target;
-      await loadPlanDetail(target);
-    } else {
-      document.getElementById("planTreeHost").innerHTML = '<div class="muted small">Clique em "+ Demo Nutrientes (N:N)" para criar o primeiro plano.</div>';
-    }
-  }
-
-  async function loadPlanDetail(objId) {
+  async function setCurrentPlan(objId) {
     const w = parseInt(document.getElementById("planMemWindow").value, 10) || 30;
     const snap = await api(`/api/plans/${objId}?memory_window=${w}`);
     state.currentObjectiveId = objId;
-    renderPlanSnapshot(snap);
+    state.currentSnapshot = snap;
+    state.liveState = { phase: "idle", activeCursor: null, lastTick: null, selectedStepId: snap.steps?.[0]?.step_id || null };
+    renderCurrentWorkspace();
   }
 
-  function renderPlanSnapshot(snap, dom = null) {
-    document.getElementById("planStatusBadge").textContent = snap.status.toUpperCase();
-    document.getElementById("planTreeHost").innerHTML = (snap.steps || []).map((s) => {
-      const linksHtml = (s.micro_links || []).map((l) => `
-        <div class="small muted" style="margin-top:4px">Playbook N:N: <span class="mono">${l.micro_id}</span> (${l.status})</div>
-        <div class="substep-list">
-          ${l.substeps.map((sub) => `<div class="substep-item ${sub.done ? "done" : ""}">${sub.done ? "✓" : "○"} ${sub.label}</div>`).join("")}
-        </div>
-      `).join("");
-      const outHtml = s.collected_output ? `<div class="small muted" style="margin-top:6px">Coletado: ${s.collected_output.slice(0, 120)}...</div>` : "";
-      return `
-        <div class="step-box ${s.status === "done" ? "done" : ""}">
-          <div class="step-head"><strong>${s.status === "done" ? "✓" : "○"} ${s.title}</strong><span class="badge badge-bits">${s.status}</span></div>
-          ${linksHtml}
-          ${outHtml}
-        </div>
-      `;
-    }).join("");
+  function renderCurrentWorkspace(dom = null) {
+    const snap = state.currentSnapshot;
+    const graphHost = document.getElementById("planGraphHost");
+    LEBCAGraph.render(graphHost, snap, state.liveState, (stepId) => {
+      state.liveState.selectedStepId = stepId;
+      LEBCAGraph.render(graphHost, state.currentSnapshot, state.liveState, null);
+    });
 
+    const saveBtn = document.getElementById("saveResultTxtBtn");
+    const finEl = document.getElementById("planFinalAnswer");
+    const badgeEl = document.getElementById("planStatusBadge");
+
+    if (!snap) {
+      badgeEl.textContent = "AGUARDANDO";
+      document.getElementById("agentLogCount").textContent = "0 entradas";
+      document.getElementById("agentAvgLatency").textContent = "— ms médio";
+      document.getElementById("agentDecisionLog").innerHTML = "";
+      finEl.textContent = "Crie ou execute uma pesquisa para visualizar o texto capturado e o resultado consolidado aqui.";
+      saveBtn.disabled = true;
+      return;
+    }
+
+    badgeEl.textContent = snap.status.toUpperCase();
     const decs = snap.recent_decisions || [];
     document.getElementById("agentLogCount").textContent = `${decs.length} entradas`;
+    if (decs.length) {
+      const avgMs = decs.reduce((acc, d) => acc + (Number(d.latency_ms) || 0), 0) / decs.length;
+      document.getElementById("agentAvgLatency").textContent = `${avgMs.toFixed(0)} ms médio`;
+    } else {
+      document.getElementById("agentAvgLatency").textContent = "— ms médio";
+    }
+
     const logEl = document.getElementById("agentDecisionLog");
-    logEl.innerHTML = decs.map((d) => `<div>#${d.iteration} <strong>${d.chosen_action}</strong> (${(d.confidence * 100).toFixed(0)}% | ${d.latency_ms}ms) → ${d.env_result}</div>`).join("");
+    logEl.innerHTML = decs
+      .map((d) => `<div>#${d.iteration} <strong>${d.chosen_action}</strong> (${(d.confidence * 100).toFixed(0)}% | ${d.latency_ms}ms) → ${d.env_result}</div>`)
+      .join("");
     logEl.scrollTop = logEl.scrollHeight;
 
     if (dom) {
@@ -517,13 +546,114 @@
       document.getElementById("agentDomElements").innerHTML = (dom.elements || []).map((e) => `<span class="badge badge-bits">[${e.id}] ${e.text}</span>`).join("");
     }
 
-    const finCard = document.getElementById("planFinalCard");
-    if (snap.final_answer) {
-      finCard.classList.remove("hidden");
-      document.getElementById("planFinalAnswer").textContent = snap.final_answer;
+    const stepOutputs = (snap.steps || [])
+      .filter((s) => s.collected_output)
+      .map((s) => `[${s.topic}]\n${s.collected_output}`)
+      .join("\n\n");
+    const outputText = snap.final_answer || stepOutputs;
+    if (outputText) {
+      finEl.textContent = outputText;
+      saveBtn.disabled = false;
     } else {
-      finCard.classList.add("hidden");
+      finEl.textContent = snap.status === "pending"
+        ? "Pesquisa pronta. Clique em 'Executar Loop' para iniciar."
+        : "Executando passos e aguardando captura de texto...";
+      saveBtn.disabled = true;
     }
+  }
+
+  function exportCurrentResultTxt() {
+    const snap = state.currentSnapshot;
+    if (!snap) return;
+    const engineLabel = document.getElementById("planEngineSelect").selectedOptions?.[0]?.textContent || "System 1";
+    const navLabel = document.getElementById("planNavTechSelect").selectedOptions?.[0]?.textContent || "";
+    const memVal = document.getElementById("planMemWindow").value;
+
+    const lines = [
+      "=== LEBCA — Resultado da Pesquisa ===",
+      `Objetivo: ${snap.title}`,
+      `Status: ${snap.status.toUpperCase()}`,
+      `Motor System 1: ${engineLabel}`,
+      `Navegação: ${navLabel} | Memória: ${memVal} entradas`,
+      `Exportado em: ${new Date().toLocaleString()}`,
+      "",
+      "--- Textos Capturados por Passo ---",
+    ];
+    (snap.steps || []).forEach((s, i) => {
+      lines.push(`\n[${i + 1}] ${s.title} (${s.topic}) — ${s.status}`);
+      lines.push(s.collected_output || "(nenhum texto capturado)");
+    });
+    if (snap.final_answer) {
+      lines.push("\n--- Resumo Consolidado ---");
+      lines.push(snap.final_answer);
+    }
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    a.href = url;
+    a.download = `lebca_pesquisa_${stamp}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function formatCandidateLabel(cid, isActive) {
+    const parts = cid.split("__");
+    const name = parts[0] || cid;
+    const prec = (parts[1] || "").toUpperCase();
+    const dev = (parts[3] || "cpu").toUpperCase();
+    const star = isActive ? " ★ Ativo" : "";
+    return `${name} (${prec} • ${dev})${star}`;
+  }
+
+  async function loadEngineOptions() {
+    try {
+      const [cache, active] = await Promise.all([api("/api/cache"), api("/api/models/active")]);
+      const sel = document.getElementById("planEngineSelect");
+      const prev = sel.value;
+      const activeId = active?.text_model?.candidate_id || null;
+      const textModels = (cache.entries || []).filter((e) => !e.candidate_id.endsWith("vis1"));
+
+      const opts = textModels.map((e) => ({
+        value: `laya_onnx::${e.candidate_id}`,
+        label: formatCandidateLabel(e.candidate_id, e.candidate_id === activeId),
+      }));
+      if (state.debugMode) {
+        opts.push({ value: "simulated", label: "Sem IA — Simulador Rápido (Debug ~1 ms)" });
+      }
+      if (!opts.length) {
+        opts.push({ value: "", label: "Nenhum modelo em cache (baixe na aba Hardware)" });
+      }
+
+      sel.innerHTML = opts.map((o) => `<option value="${o.value}">${o.label}</option>`).join("");
+      if (prev && opts.some((o) => o.value === prev)) {
+        sel.value = prev;
+      } else if (activeId && opts.some((o) => o.value === `laya_onnx::${activeId}`)) {
+        sel.value = `laya_onnx::${activeId}`;
+      }
+    } catch {}
+  }
+
+  function syncDebugControls() {
+    const techSel = document.getElementById("planNavTechSelect");
+    const hasSimOpt = Array.from(techSel.options).some((o) => o.value === "simulated");
+    if (state.debugMode && !hasSimOpt) {
+      const opt = document.createElement("option");
+      opt.value = "simulated";
+      opt.textContent = "Simulador Offline (~1 ms)";
+      techSel.appendChild(opt);
+    } else if (!state.debugMode && hasSimOpt) {
+      if (techSel.value === "simulated") {
+        techSel.value = state.browserCaps?.defaults?.nav_tech || "marionette";
+      }
+      Array.from(techSel.options).forEach((o) => {
+        if (o.value === "simulated") o.remove();
+      });
+    }
+    loadEngineOptions();
+    syncNavControls();
   }
 
   async function loadBrowserCapabilities() {
@@ -591,11 +721,17 @@
       const created = await api("/api/plans", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ preset: "nutrients" }),
+        body: JSON.stringify({ preset: "live_wikipedia" }),
       });
-      await loadPlans(created.objective_id);
+      await setCurrentPlan(created.objective_id);
     }
-    const engine = document.getElementById("planEngineSelect").value;
+    const rawEngine = document.getElementById("planEngineSelect").value;
+    if (!rawEngine) {
+      alert("Nenhum modelo System 1 disponível. Baixe um modelo na aba Hardware & Modelos.");
+      return;
+    }
+    const engine = rawEngine === "simulated" ? "simulated" : "laya_onnx";
+    const candidateId = rawEngine.startsWith("laya_onnx::") ? rawEngine.slice("laya_onnx::".length) : null;
     const navTech = document.getElementById("planNavTechSelect").value;
     const browser = document.getElementById("planBrowserSelect").value;
     const headless = document.getElementById("planHeadlessToggle").checked;
@@ -607,6 +743,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           engine,
+          candidate_id: candidateId,
           nav_tech: navTech,
           browser,
           headless,
@@ -615,16 +752,41 @@
         }),
       });
     } catch (err) {
-      alert(`Configuração de navegador inválida: ${err.message}`);
+      alert(`Configuração inválida: ${err.message}`);
       return;
     }
     const es = new EventSource(`/api/plans/events/${jobRes.job_id}`);
     es.onmessage = async (ev) => {
       const msg = JSON.parse(ev.data);
-      if (msg.snapshot) renderPlanSnapshot(msg.snapshot, msg.dom || null);
-      if (msg.type === "complete" || msg.type === "escalated" || msg.type === "stopped" || msg.type === "error") {
+      if (msg.snapshot) state.currentSnapshot = msg.snapshot;
+      if (msg.type === "thinking") {
+        state.liveState = {
+          ...state.liveState,
+          phase: "thinking",
+          activeCursor: msg.cursor || null,
+          selectedStepId: msg.cursor?.step_id || state.liveState.selectedStepId,
+        };
+        renderCurrentWorkspace(msg.dom || null);
+      } else if (msg.type === "step_tick") {
+        const nextCur = msg.next_cursor || msg.cursor || null;
+        state.liveState = {
+          phase: "running",
+          activeCursor: nextCur,
+          lastTick: msg,
+          selectedStepId: nextCur?.step_id || state.liveState.selectedStepId,
+        };
+        renderCurrentWorkspace(msg.dom || null);
+      } else if (msg.type === "complete" || msg.type === "escalated" || msg.type === "stopped" || msg.type === "error") {
         es.close();
-        await loadPlans(state.currentObjectiveId);
+        state.liveState = {
+          ...state.liveState,
+          phase: msg.type,
+          activeCursor: msg.cursor || state.liveState.activeCursor,
+        };
+        if (msg.type === "error" && msg.message) {
+          document.getElementById("planFinalAnswer").textContent = `Erro na execução: ${msg.message}`;
+        }
+        renderCurrentWorkspace();
       }
     };
   }
@@ -636,14 +798,23 @@
   }
 
   async function decideVision() {
-    const res = await api("/api/vision/decide", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ engine: "simulated" }),
-    });
-    document.getElementById("visionSomImg").src = `data:image/png;base64,${res.observation.image_png_b64}`;
-    document.getElementById("visionDecisionMeta").textContent =
-      `Escolhido: ${res.chosen} -> clique (${res.element.cx}, ${res.element.cy}) | conf=${(res.confidence * 100).toFixed(0)}% | ${res.latency_ms}ms`;
+    const engine = state.debugMode ? "simulated" : "laya_vision_onnx";
+    const metaEl = document.getElementById("visionDecisionMeta");
+    if (!state.debugMode) {
+      metaEl.textContent = "Inferindo modelo de visão real (aguarde)...";
+    }
+    try {
+      const res = await api("/api/vision/decide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ engine }),
+      });
+      document.getElementById("visionSomImg").src = `data:image/png;base64,${res.observation.image_png_b64}`;
+      metaEl.textContent =
+        `Escolhido: ${res.chosen} -> clique (${res.element.cx}, ${res.element.cy}) | conf=${(res.confidence * 100).toFixed(0)}% | ${res.latency_ms}ms (${res.engine})`;
+    } catch (err) {
+      metaEl.textContent = `Erro na visão: ${err.message}`;
+    }
   }
 
   async function loadMcpTab() {
@@ -678,6 +849,8 @@
     await loadScan();
     await loadReports();
     await loadBrowserCapabilities();
+    syncDebugControls();
+    renderCurrentWorkspace();
     setInterval(refreshStatus, 10000);
   }
 

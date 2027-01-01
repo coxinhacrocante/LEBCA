@@ -109,6 +109,17 @@ class AgentRunner:
                 )
                 criteria = ACTION_CRITERIA
 
+            if on_event:
+                on_event(
+                    {
+                        "type": "thinking",
+                        "iteration": iteration,
+                        "cursor": cursor,
+                        "dom": obs.to_dict(),
+                        "snapshot": snap,
+                    }
+                )
+
             decision = self.engine.decide_choice(state_text, instructions, criteria)
             same_streak = (same_streak + 1) if decision.chosen == last_action else 1
             last_action = decision.chosen
@@ -150,7 +161,7 @@ class AgentRunner:
                 self.store.set_objective_status(objective_id, "escalated")
                 snap = self.store.get_plan_snapshot(objective_id, self.memory_window)
                 if on_event:
-                    on_event({"type": "escalated", "reason": reason, "snapshot": snap})
+                    on_event({"type": "escalated", "reason": reason, "cursor": cursor, "snapshot": snap})
                 return {"status": "escalated", "reason": reason, "iterations": iterations_run, "snapshot": snap}
 
             res = self.adapter.execute(decision.chosen, text=cursor["topic"])
@@ -205,6 +216,8 @@ class AgentRunner:
                         "escalate_prob": decision.escalate_prob,
                         "latency_ms": decision.latency_ms,
                         "env_result": res.summary,
+                        "cursor": cursor,
+                        "next_cursor": next_cursor,
                         "dom": obs.to_dict(),
                         "snapshot": updated_snap,
                     }

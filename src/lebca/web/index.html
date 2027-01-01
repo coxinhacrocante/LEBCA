@@ -81,6 +81,10 @@
           <span id="sidebarHost">Conectando...</span>
         </div>
         <div class="sidebar-meta" id="sidebarCacheMeta">Cache: —</div>
+        <label class="debug-toggle-row" title="Exibe simuladores sem IA para testes rápidos e debug">
+          <input type="checkbox" id="debugModeToggle">
+          <span>Modo Debug</span>
+        </label>
       </div>
     </aside>
 
@@ -370,14 +374,8 @@
           </div>
 
           <div class="card bench-config">
-            <label>Plano Ativo
-              <select id="planSelector" class="select-input"></select>
-            </label>
             <label>Motor System 1
-              <select id="planEngineSelect">
-                <option value="simulated">Simulador Rápido (~1 ms)</option>
-                <option value="laya_onnx">Laya ONNX Real (Ativo)</option>
-              </select>
+              <select id="planEngineSelect"></select>
             </label>
             <label>Tecnologia de Navegação
               <select id="planNavTechSelect">
@@ -403,10 +401,6 @@
                 <span class="small" id="planHeadlessLabel">Visível na Tela</span>
               </div>
             </label>
-            <label>Memória Deslizante (N)
-              <input type="number" id="planMemWindow" value="30" min="5" max="100">
-            </label>
-            <div class="muted small">Modelos: <span class="mono" id="agentTextModel">—</span> • <span class="mono" id="agentVisionModel">—</span></div>
           </div>
 
           <div class="card hidden" id="jsonPlanDrawer">
@@ -417,16 +411,29 @@
             <textarea id="jsonPlanInput" rows="7" class="json-area mono" placeholder='{"title":"...","micro_instructions":[...],"steps":[...]}'></textarea>
           </div>
 
-          <div class="agent-workspace-grid">
-            <div class="card">
-              <div class="card-head">
-                <h3>Árvore Hierárquica (Objetivo → Passos → Micro-instruções)</h3>
-                <span class="badge badge-ok" id="planStatusBadge">—</span>
+          <!-- Full-width n8n-style Real-Time Node Graph -->
+          <div class="card">
+            <div class="card-head">
+              <h3>Fluxo Hierárquico em Tempo Real (Objetivo → Passos → Micro-Instruções)</h3>
+              <div class="head-actions">
+                <span class="badge badge-ok" id="planStatusBadge">AGUARDANDO</span>
+                <button class="btn btn-ghost" id="clearPlanViewBtn" title="Limpar pesquisa atual da tela">Limpar</button>
               </div>
-              <div id="planTreeHost" class="plan-tree"></div>
             </div>
+            <div id="planGraphHost" class="graph-canvas-wrap"></div>
+          </div>
 
-            <div class="agent-right-col">
+          <!-- Bottom 2-Column Workspace -->
+          <div class="agent-bottom-grid">
+            <div>
+              <div class="card" id="planFinalCard">
+                <div class="card-head">
+                  <h3>Output &amp; Resultado da Pesquisa</h3>
+                  <button class="btn btn-ghost" id="saveResultTxtBtn" disabled>Salvar .txt</button>
+                </div>
+                <pre id="planFinalAnswer" class="final-answer">Crie ou execute uma pesquisa para visualizar o texto capturado e o resultado consolidado aqui.</pre>
+              </div>
+
               <div class="card">
                 <div class="card-head">
                   <h3>Navegador / DOM Atual</h3>
@@ -435,23 +442,37 @@
                 <div id="agentDomTabs" class="chip-row" style="margin-bottom:8px"></div>
                 <div id="agentDomElements" class="chip-row"></div>
               </div>
+            </div>
 
+            <div>
               <div class="card">
                 <div class="card-head">
-                  <h3>Memória Deslizante (Últimas Decisões)</h3>
-                  <span class="mono small muted" id="agentLogCount">0 entradas</span>
+                  <h3>Memória Deslizante (Últimas Entradas)</h3>
+                  <div class="head-actions">
+                    <span class="mono small muted" id="agentAvgLatency">— ms médio</span>
+                    <span class="mono small muted" id="agentLogCount">0 entradas</span>
+                  </div>
+                </div>
+                <div class="mem-slider-row">
+                  <span class="small muted">Janela:</span>
+                  <input type="range" id="planMemWindow" min="5" max="100" step="1" value="30">
+                  <strong class="mono small" id="planMemValue">30 entradas</strong>
                 </div>
                 <div id="agentDecisionLog" class="live-log mono" style="max-height:220px"></div>
               </div>
 
-              <div class="card hidden" id="planFinalCard">
-                <div class="card-head"><h3>Resposta Consolidada / Status</h3></div>
-                <pre id="planFinalAnswer" class="final-answer"></pre>
-              </div>
-
               <div class="card">
                 <div class="card-head">
-                  <h3>Visão Universal &amp; Set-of-Mark (SoM)</h3>
+                  <div class="head-with-tip">
+                    <h3>Visão Universal &amp; Set-of-Mark (SoM)</h3>
+                    <span class="info-tip" tabindex="0" aria-label="O que é Visão Universal e Set-of-Mark?">?
+                      <div class="info-popover">
+                        <strong>Visão Universal &amp; Set-of-Mark (SoM)</strong>
+                        <p>Quando uma página ou aplicativo de desktop não expõe árvore DOM acessível, o LEBCA captura uma imagem da tela e desenha caixas numeradas (<code>[1]</code>, <code>[2]</code>, ...) sobre botões e links clicáveis.</p>
+                        <p>O modelo de visão local escolhe o número da caixa alvo para clicar diretamente pelas coordenadas da tela.</p>
+                      </div>
+                    </span>
+                  </div>
                   <div class="head-actions">
                     <button class="btn btn-ghost" id="refreshVisionBtn">Capturar</button>
                     <button class="btn btn-primary" id="decideVisionBtn">Decidir Visão</button>
@@ -515,6 +536,7 @@
   <div class="chart-tooltip hidden" id="chartTooltip"></div>
 
   <script src="/static/charts.js"></script>
+  <script src="/static/graph.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>
