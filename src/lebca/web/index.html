@@ -212,30 +212,6 @@
           </div>
 
           <!-- Benchmark Config Bar -->
-          <div class="card">
-            <div class="card-head">
-              <h3>Gerador System 2 (Linguagem Natural → Plano 3 Níveis)</h3>
-              <span class="muted small">Offline ou via API OpenAI / Claude / Gemini</span>
-            </div>
-            <div class="bench-config">
-              <label style="flex:1;min-width:240px">Tarefa
-                <input type="text" id="llmPromptInput" placeholder="Ex: Pesquise sobre Python, Rust e Go em várias abas">
-              </label>
-              <label>Provider
-                <select id="llmProviderSelect">
-                  <option value="local_template">Offline Inteligente (0 custo)</option>
-                  <option value="openai">OpenAI / Ollama</option>
-                  <option value="anthropic">Anthropic Claude</option>
-                  <option value="gemini">Google Gemini</option>
-                </select>
-              </label>
-              <label>API Key (opcional)
-                <input type="password" id="llmApiKeyInput" placeholder="Env var ou cole aqui">
-              </label>
-              <button class="btn btn-primary" id="generateLlmPlanBtn">Gerar Plano</button>
-            </div>
-          </div>
-
           <div class="card bench-config">
             <label>Batches <input type="text" id="benchBatches" value="1,2,4"></label>
             <label>Warmup <input type="number" id="benchWarmup" value="1" min="0" max="5"></label>
@@ -362,6 +338,7 @@
             </div>
             <div class="head-actions">
               <button class="btn btn-ghost" id="createDemoPlanBtn">+ Demo Nutrientes (N:N)</button>
+              <button class="btn btn-ghost" id="createLivePlanBtn">+ Missão Web Ao Vivo</button>
               <button class="btn btn-ghost" id="toggleJsonPlanBtn">+ Plano JSON</button>
               <button class="btn btn-ghost danger-text" id="stopPlanBtn">Parar</button>
               <button class="btn btn-primary" id="runPlanBtn">Executar Loop</button>
@@ -400,6 +377,12 @@
               <select id="planEngineSelect">
                 <option value="simulated">Simulador Rápido (~1 ms)</option>
                 <option value="laya_onnx">Laya ONNX Real (Ativo)</option>
+              </select>
+            </label>
+            <label>Adaptador Web
+              <select id="planAdapterSelect">
+                <option value="simulated">Navegador Simulado</option>
+                <option value="live_http">Wikipedia Ao Vivo (HTTP)</option>
               </select>
             </label>
             <label>Memória Deslizante (N)

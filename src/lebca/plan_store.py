@@ -53,6 +53,39 @@ def build_nutrients_demo_plan() -> dict[str, Any]:
     }
 
 
+def build_live_wikipedia_mission_plan() -> dict[str, Any]:
+    """Build a real System 2 -> System 1 live Wikipedia capture mission (no answers embedded)."""
+    return {
+        "title": "Pesquisar ao vivo na Wikipedia quem criou o antiX (criador, cidade e lema) e a origem do nome/equipe de design do processador Intel Core 2 Merom",
+        "micro_instructions": [
+            {
+                "id": "pesquisar_wikipedia_ao_vivo",
+                "name": "Pesquisar tópico ao vivo na Wikipedia e extrair informação alvo",
+                "description": "Playbook granular N:N compartilhado para navegar, escolher link real, rolar parágrafos e capturar texto da Wikipedia.",
+                "substeps": [
+                    "Abrir Wikipedia",
+                    "Pesquisar tópico na Wikipedia",
+                    "Selecionar link relevante nos resultados",
+                    "Ler artigo rolando até encontrar a informação alvo e coletar texto",
+                    "Abrir nova aba",
+                ],
+            }
+        ],
+        "steps": [
+            {
+                "title": "Find who created antiX Linux, their city of origin, and the motto of antiX",
+                "topic": "antiX Linux",
+                "micro_instruction_ids": ["pesquisar_wikipedia_ao_vivo"],
+            },
+            {
+                "title": "Find the Hebrew meaning of the codename Merom and which city and Intel team designed the Merom microprocessor",
+                "topic": "Intel Core 2 Merom",
+                "micro_instruction_ids": ["pesquisar_wikipedia_ao_vivo"],
+            },
+        ],
+    }
+
+
 class PlanStore:
     """SQLite-backed 3-level plan store (Objective -> Steps -> N:N MicroInstructions + Decision Log)."""
 

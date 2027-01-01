@@ -244,12 +244,26 @@ class DeterministicSimEngine:
             if "open_new_tab" in labels:
                 chosen = "open_new_tab"
         # 2. Fallback to DOM state heuristics
-        elif "url=about:blank" in lower_state and "goto_google" in labels:
-            chosen = "goto_google"
-        elif "url=https://www.google.com " in lower_state and "type_search" in labels:
-            chosen = "type_search"
+        elif "url=about:blank" in lower_state or "blank tab (about:blank)" in lower_state:
+            if "goto_google" in labels:
+                chosen = "goto_google"
+            elif "goto_wikipedia" in labels:
+                chosen = "goto_wikipedia"
+        elif ("url=https://www.google.com " in lower_state or "wikipedia main page" in lower_state):
+            if "type_search" in labels:
+                chosen = "type_search"
+            elif "search_wikipedia" in labels:
+                chosen = "search_wikipedia"
         elif "google.com/search" in lower_state and "click_wikipedia" in labels:
             chosen = "click_wikipedia"
+        elif "wikipedia search results" in lower_state and "click_link_1" in labels:
+            chosen = "click_link_1"
+        elif "already extracted and saved" in lower_state and "open_new_tab" in labels:
+            chosen = "open_new_tab"
+        elif ("wikipedia.org" in lower_state or "currently visible text on screen" in lower_state) and "more text below" in lower_state and "scroll_page" in labels:
+            chosen = "scroll_page"
+        elif ("wikipedia.org" in lower_state or "currently visible text on screen" in lower_state) and "extract_and_save" in labels:
+            chosen = "extract_and_save"
         elif "wikipedia.org" in lower_state and "scrolled_to_bottom=false" in lower_state and "scroll_page" in labels:
             chosen = "scroll_page"
         elif "wikipedia.org" in lower_state and "scrolled_to_bottom=true" in lower_state and "extract_and_save" in labels:
@@ -315,6 +329,16 @@ def load_active_text_engine(workspace_root: Path | str = ".") -> LayaONNXEngine:
     if not t_info or not t_info.get("path"):
         raise ValueError("Nenhum text_model ativo em config/active_models.json")
     return LayaONNXEngine(Path(t_info["path"]))
+
+
+def load_text_engine(workspace_root: Path | str = ".", candidate_id: str | None = None) -> LayaONNXEngine:
+    """Load a specific cached Text/DOM ONNX model by candidate_id, or fall back to active_models.json."""
+    if candidate_id:
+        model_dir = Path(workspace_root) / "models_cache" / candidate_id
+        if not model_dir.exists():
+            raise FileNotFoundError(f"Modelo em cache não encontrado: {model_dir}")
+        return LayaONNXEngine(model_dir)
+    return load_active_text_engine(workspace_root)
 
 
 class LayaVisionONNXEngine:

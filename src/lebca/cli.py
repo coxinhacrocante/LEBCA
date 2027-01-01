@@ -338,28 +338,32 @@ def _cmd_app(args: argparse.Namespace) -> int:
 
 def _cmd_plan(args: argparse.Namespace) -> int:
     from .agent_loop import AgentRunner
-    from .perception import SimulatedBrowserAdapter
-    from .plan_store import PlanStore, build_nutrients_demo_plan
-    from .system1 import DeterministicSimEngine, load_active_text_engine
+    from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
+    from .plan_store import PlanStore, build_live_wikipedia_mission_plan, build_nutrients_demo_plan
+    from .system1 import DeterministicSimEngine, load_text_engine
 
     store = PlanStore("data/lebca_plans.db")
-    obj_id = store.create_plan_from_dict(build_nutrients_demo_plan())
-    engine = load_active_text_engine(".") if args.engine == "laya_onnx" else DeterministicSimEngine()
-    adapter = SimulatedBrowserAdapter()
-    runner = AgentRunner(store=store, engine=engine, adapter=adapter, memory_window=args.memory_window)
-    console.print(f"[bold cyan]Executando plano {obj_id}[/bold cyan] (engine={engine.engine_name}, mem_window={args.memory_window})...")
-    res = runner.run(
-        obj_id,
-        on_event=lambda ev: console.print(
-            f"  [dim]#{ev.get('iteration')}[/dim] {ev.get('action')} "
-            f"(conf={ev.get('confidence')}, {ev.get('latency_ms')}ms) -> {ev.get('env_result')}"
+    plan_dict = build_live_wikipedia_mission_plan() if args.preset == "live_wiki" else build_nutrients_demo_plan()
+    obj_id = store.create_plan_from_dict(plan_dict)
+    engine = load_text_engine(".", candidate_id=args.model_id) if args.engine == "laya_onnx" else DeterministicSimEngine()
+    adapter = LiveHTTPBrowserAdapter() if args.adapter == "live_http" else SimulatedBrowserAdapter()
+    try:
+        runner = AgentRunner(store=store, engine=engine, adapter=adapter, memory_window=args.memory_window)
+        console.print(f"[bold cyan]Executando plano {obj_id}[/bold cyan] (engine={engine.engine_name}, adapter={args.adapter}, mem_window={args.memory_window})...")
+        res = runner.run(
+            obj_id,
+            on_event=lambda ev: console.print(
+                f"  [dim]#{ev.get('iteration')}[/dim] {ev.get('action')} "
+                f"(conf={ev.get('confidence')}, {ev.get('latency_ms')}ms) -> {ev.get('env_result')}"
+            )
+            if ev.get("type") == "step_tick"
+            else None,
         )
-        if ev.get("type") == "step_tick"
-        else None,
-    )
-    console.print(f"\n[bold green]Status final:[/bold green] {res['status']} em {res['iterations']} iterações")
-    if res["snapshot"].get("final_answer"):
-        console.print(Panel(res["snapshot"]["final_answer"], title="Resposta Consolidada", border_style="green"))
+        console.print(f"\n[bold green]Status final:[/bold green] {res['status']} em {res['iterations']} iterações")
+        if res["snapshot"].get("final_answer"):
+            console.print(Panel(res["snapshot"]["final_answer"], title="Resposta Consolidada", border_style="green"))
+    finally:
+        adapter.close()
     return 0
 
 
@@ -372,9 +376,9 @@ def _cmd_mcp(_args: argparse.Namespace) -> int:
 def _cmd_ask(args: argparse.Namespace) -> int:
     from .agent_loop import AgentRunner
     from .llm_protocol import generate_plan_with_llm
-    from .perception import SimulatedBrowserAdapter
+    from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
     from .plan_store import PlanStore
-    from .system1 import DeterministicSimEngine, load_active_text_engine
+    from .system1 import DeterministicSimEngine, load_text_engine
 
     gen = generate_plan_with_llm(
         args.task,
@@ -385,13 +389,17 @@ def _cmd_ask(args: argparse.Namespace) -> int:
     )
     store = PlanStore("data/lebca_plans.db")
     obj_id = store.create_plan_from_dict(gen["plan"])
-    engine = load_active_text_engine(".") if args.engine == "laya_onnx" else DeterministicSimEngine()
-    runner = AgentRunner(store=store, engine=engine, adapter=SimulatedBrowserAdapter(), memory_window=args.memory_window)
-    console.print(f"[bold cyan]Plano {obj_id}[/bold cyan] ({gen['provider']} / {gen['model']}) -> {len(gen['plan']['steps'])} passos")
-    res = runner.run(obj_id)
-    console.print(f"[bold green]Status:[/bold green] {res['status']} em {res['iterations']} iterações")
-    if res["snapshot"].get("final_answer"):
-        console.print(Panel(res["snapshot"]["final_answer"], title="Resposta Consolidada", border_style="green"))
+    engine = load_text_engine(".", candidate_id=args.model_id) if args.engine == "laya_onnx" else DeterministicSimEngine()
+    adapter = LiveHTTPBrowserAdapter() if args.adapter == "live_http" else SimulatedBrowserAdapter()
+    try:
+        runner = AgentRunner(store=store, engine=engine, adapter=adapter, memory_window=args.memory_window)
+        console.print(f"[bold cyan]Plano {obj_id}[/bold cyan] ({gen['provider']} / {gen['model']}) -> {len(gen['plan']['steps'])} passos")
+        res = runner.run(obj_id)
+        console.print(f"[bold green]Status:[/bold green] {res['status']} em {res['iterations']} iterações")
+        if res["snapshot"].get("final_answer"):
+            console.print(Panel(res["snapshot"]["final_answer"], title="Resposta Consolidada", border_style="green"))
+    finally:
+        adapter.close()
     return 0
 
 
@@ -459,8 +467,10 @@ def build_parser() -> argparse.ArgumentParser:
     papp.set_defaults(func=_cmd_app)
 
     pplan = sub.add_parser("plan", help="Executa o motor hierárquico em 3 níveis (Fase 3)")
-    pplan.add_argument("preset", choices=["demo"], help="Plano a executar")
+    pplan.add_argument("preset", choices=["demo", "live_wiki"], help="Plano a executar")
     pplan.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
+    pplan.add_argument("--adapter", choices=["simulated", "live_http"], default="simulated")
+    pplan.add_argument("--model-id", default=None, help="Candidate ID específico em models_cache/")
     pplan.add_argument("--memory-window", type=int, default=30)
     pplan.set_defaults(func=_cmd_plan)
 
@@ -474,6 +484,8 @@ def build_parser() -> argparse.ArgumentParser:
     pask.add_argument("--api-key", default=None)
     pask.add_argument("--base-url", default=None)
     pask.add_argument("--engine", choices=["simulated", "laya_onnx"], default="simulated")
+    pask.add_argument("--adapter", choices=["simulated", "live_http"], default="simulated")
+    pask.add_argument("--model-id", default=None, help="Candidate ID específico em models_cache/")
     pask.add_argument("--memory-window", type=int, default=30)
     pask.set_defaults(func=_cmd_ask)
 

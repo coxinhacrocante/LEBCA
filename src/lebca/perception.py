@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
+from urllib.parse import quote_plus, urljoin
+
+import httpx
+from lxml import html
 
 _CURATED_KNOWLEDGE: dict[str, str] = {
     "carboidratos": (
@@ -60,6 +64,8 @@ class ActionResult:
     action: str
     summary: str
     extracted_text: str | None = None
+    completes_substep: bool = True
+    extra_substeps_to_check: int = 0
 
 
 class BrowserAdapter(Protocol):
@@ -259,3 +265,344 @@ class PlaywrightBrowserAdapter:
     def close(self) -> None:
         self._browser.close()
         self._pw.stop()
+
+
+class LiveHTTPBrowserAdapter:
+    """Lightweight live-web browser adapter using httpx + lxml.html over real Wikipedia."""
+
+    def __init__(
+        self,
+        wiki_lang: str = "en",
+        paragraphs_per_view: int = 2,
+        http_client: Any = None,
+        timeout: float = 20.0,
+    ) -> None:
+        self.wiki_lang = wiki_lang
+        self.paragraphs_per_view = max(1, int(paragraphs_per_view))
+        self._owns_client = http_client is None
+        self._client = http_client or httpx.Client(
+            headers={"User-Agent": "LEBCA-Agent/0.5 (https://github.com/coxinhacrocante/LEBCA)"},
+            follow_redirects=True,
+            timeout=timeout,
+        )
+        self.tabs: list[dict[str, Any]] = [self._new_blank_tab()]
+        self.active_idx = 0
+        self.saved_notes: dict[str, str] = {}
+
+    @staticmethod
+    def _new_blank_tab() -> dict[str, Any]:
+        return {
+            "url": "about:blank",
+            "title": "Nova Aba",
+            "page_type": "blank",
+            "topic": None,
+            "search_results": [],
+            "paragraphs": [],
+            "scroll_offset": 0,
+            "extracted": False,
+        }
+
+    @property
+    def _tab(self) -> dict[str, Any]:
+        return self.tabs[self.active_idx]
+
+    @staticmethod
+    def _parse_search_results(html_text: str, base_url: str) -> list[dict[str, str]]:
+        doc = html.fromstring(html_text)
+        items = doc.xpath("//ul[contains(@class,'mw-search-results')]//li[contains(@class,'mw-search-result')]")
+        results: list[dict[str, str]] = []
+        for item in items[:5]:
+            anchors = item.xpath(".//div[contains(@class,'mw-search-result-heading')]//a[1]")
+            if not anchors:
+                continue
+            a = anchors[0]
+            title = " ".join("".join(a.itertext()).split())
+            href_path = a.get("href") or ""
+            if not href_path:
+                continue
+            snippets = item.xpath(".//div[contains(@class,'searchresult')]")
+            snippet = " ".join("".join(snippets[0].itertext()).split())[:100] if snippets else ""
+            results.append(
+                {
+                    "title": title,
+                    "href_path": href_path,
+                    "href": urljoin(base_url, href_path),
+                    "snippet": snippet,
+                }
+            )
+        return results
+
+    @staticmethod
+    def _parse_article_paragraphs(html_text: str) -> tuple[str, list[str]]:
+        doc = html.fromstring(html_text)
+        title = " ".join(doc.xpath("string(//title)").split())
+        paragraphs: list[str] = []
+        for p in doc.xpath("//div[@id='mw-content-text']//div[contains(@class,'mw-parser-output')]//p"):
+            if p.xpath("ancestor::table"):
+                continue
+            txt = " ".join("".join(p.itertext()).split())
+            if len(txt) > 50:
+                paragraphs.append(txt)
+        return title, paragraphs
+
+    def _viewport_slice(self, tab: dict[str, Any]) -> tuple[list[str], int, int, bool]:
+        paras: list[str] = tab["paragraphs"]
+        total = len(paras)
+        start = min(tab["scroll_offset"], max(0, total - 1)) if total else 0
+        viewport = paras[start : start + self.paragraphs_per_view]
+        end_idx = min(start + self.paragraphs_per_view - 1, max(0, total - 1))
+        at_bottom = (start + self.paragraphs_per_view) >= total
+        return viewport, start, end_idx, at_bottom
+
+    def observe(self) -> DOMObservation:
+        t = self._tab
+        ptype = t["page_type"]
+        elements: list[DOMElement] = []
+        visible = ""
+        at_bottom = False
+
+        if ptype == "blank":
+            elements = [DOMElement(1, "input", "addressbar", "Address bar"), DOMElement(2, "a", "link", "Wikipedia Home")]
+            visible = "Blank tab (about:blank). No webpage loaded yet."
+        elif ptype == "home":
+            elements = [DOMElement(1, "input", "searchbox", "Search Wikipedia"), DOMElement(2, "button", "submit", "Submit Search")]
+            visible = f"Wikipedia ({self.wiki_lang}.wikipedia.org) Main Page. Search input ready."
+        elif ptype == "search_results":
+            for i, r in enumerate(t["search_results"][:5], start=1):
+                elements.append(DOMElement(i, "a", "link", f"{r['title']} ({r['href_path']})"))
+            lines = [f"{i}. {r['title']} ({r['href_path']}): {r['snippet']}" for i, r in enumerate(t["search_results"][:5], start=1)]
+            visible = "\n".join(lines) if lines else "No search results found."
+        elif ptype == "article":
+            viewport, start, end_idx, at_bottom = self._viewport_slice(t)
+            if not at_bottom:
+                elements.append(DOMElement(1, "button", "scroll", "Scroll Down"))
+            elements.append(DOMElement(2, "button", "save", "Extract and Save Visible Text"))
+            elements.append(DOMElement(3, "button", "tab", "Open New Tab"))
+            visible = f"Paragraphs {start}-{end_idx} of {len(t['paragraphs'])}:\n" + "\n".join(viewport)
+
+        return DOMObservation(
+            url=t["url"],
+            title=t["title"],
+            tabs=[tab["title"] for tab in self.tabs],
+            active_tab_index=self.active_idx,
+            elements=elements,
+            visible_text=visible,
+            scrolled_to_bottom=at_bottom,
+            saved_notes=dict(self.saved_notes),
+        )
+
+    def build_decision_prompt(
+        self,
+        cursor: dict[str, Any],
+        obs: DOMObservation,
+        mem_text: str,
+    ) -> tuple[str, str, dict[str, str]]:
+        t = self._tab
+        ptype = t["page_type"]
+        topic = cursor["topic"]
+        step_title = cursor["step_title"]
+        base_actions = {
+            "goto_wikipedia": "Open Wikipedia homepage to start searching",
+            "search_wikipedia": "Submit a search query on Wikipedia",
+            "scroll_page": "Scroll down the current article",
+            "extract_and_save": "Extract and save visible article text",
+            "open_new_tab": "Open a new blank tab",
+        }
+
+        if ptype == "blank":
+            state_text = (
+                f"Browser is on a blank tab (about:blank). Objective: {step_title}. "
+                f"Topic: {topic}. Recent memory: {mem_text}"
+            )
+            instructions = "Choose the next browser action to begin researching on Wikipedia."
+            return state_text, instructions, base_actions
+
+        if ptype == "home":
+            state_text = (
+                f"Browser is on Wikipedia Main Page ({obs.url}) with an empty search box. "
+                f"Ready to search for '{topic}'. Step goal: {step_title}. Recent memory: {mem_text}"
+            )
+            instructions = f"Choose the next browser action to search Wikipedia for '{topic}'."
+            return state_text, instructions, base_actions
+
+        if ptype == "search_results":
+            results = t["search_results"][:5]
+            if not results:
+                return (
+                    f"Wikipedia search for '{topic}' returned no results.",
+                    "Choose the next action to recover.",
+                    {"search_wikipedia": "Retry search", "open_new_tab": "Open new tab"},
+                )
+            state_text = f"Page: Wikipedia Search Results for '{topic}'. Step goal: {step_title}."
+            instructions = f"Which search result link should be clicked to read the dedicated article for '{step_title}'?"
+            criteria = {f"click_link_{i}": f"{r['title']} ({r['href_path']})" for i, r in enumerate(results, start=1)}
+            return state_text, instructions, criteria
+
+        if t["extracted"]:
+            state_text = (
+                f"Article '{obs.title}' ({obs.url}). Target information was already extracted and saved for '{topic}'. "
+                f"Substep: '{cursor['substep_label']}'. Ready for the next step."
+            )
+            instructions = "The target text is already saved. Which action should be taken next?"
+            criteria = {
+                "open_new_tab": "Open a new blank browser tab to proceed to the next step",
+                "scroll_page": "Scroll down the current article",
+                "extract_and_save": "Extract text again from the current article",
+            }
+            return state_text, instructions, criteria
+
+        state_text = (
+            f"Target info to find: {step_title}\n"
+            f"Article: {obs.title} ({obs.url})\n"
+            f"Currently visible text on screen ({'more text below' if not obs.scrolled_to_bottom else 'end of article'}):\n"
+            f"{obs.visible_text}"
+        )
+        if not obs.scrolled_to_bottom:
+            instructions = "Based strictly on the visible text on screen, should we scroll_page or extract_and_save?"
+            criteria = {
+                "scroll_page": f"The target information ({step_title}) is NOT in the visible text yet; scroll down to read more paragraphs",
+                "extract_and_save": f"The target information ({step_title}) IS already present in the visible text; extract and save it now",
+            }
+            return state_text, instructions, criteria
+
+        instructions = "Reached the bottom of the article. Choose whether to extract_and_save the visible text or open_new_tab."
+        criteria = {
+            "extract_and_save": "Extract and save the best available visible text from the article",
+            "open_new_tab": "Skip extraction and open a new blank tab",
+        }
+        return state_text, instructions, criteria
+
+    def execute(self, action: str, text: str | None = None) -> ActionResult:
+        t = self._tab
+        if action in ("goto_wikipedia", "goto_google"):
+            url = f"https://{self.wiki_lang}.wikipedia.org/wiki/Main_Page"
+            resp = self._client.get(url)
+            resp.raise_for_status()
+            doc = html.fromstring(resp.text)
+            title = " ".join(doc.xpath("string(//title)").split()) or f"Wikipedia ({self.wiki_lang})"
+            t.update(
+                {
+                    "url": str(resp.url),
+                    "title": title,
+                    "page_type": "home",
+                    "search_results": [],
+                    "paragraphs": [],
+                    "scroll_offset": 0,
+                    "extracted": False,
+                }
+            )
+            return ActionResult(True, action, f"Abriu {str(resp.url)}")
+
+        if action in ("search_wikipedia", "type_search"):
+            topic = (text or t["topic"] or "Wikipedia").strip()
+            t["topic"] = topic
+            search_url = f"https://{self.wiki_lang}.wikipedia.org/w/index.php?search={quote_plus(topic)}"
+            resp = self._client.get(search_url)
+            resp.raise_for_status()
+            final_url = str(resp.url)
+            if "search=" not in final_url:
+                title, paragraphs = self._parse_article_paragraphs(resp.text)
+                if paragraphs:
+                    t.update(
+                        {
+                            "url": final_url,
+                            "title": title or topic,
+                            "page_type": "article",
+                            "search_results": [],
+                            "paragraphs": paragraphs,
+                            "scroll_offset": 0,
+                            "extracted": False,
+                        }
+                    )
+                    return ActionResult(
+                        True,
+                        action,
+                        f"Pesquisou '{topic}' (redirecionado direto para '{t['title']}', {len(paragraphs)} parágrafos)",
+                        extra_substeps_to_check=1,
+                    )
+
+            results = self._parse_search_results(resp.text, final_url)
+            doc = html.fromstring(resp.text)
+            title = " ".join(doc.xpath("string(//title)").split()) or f"Busca: {topic}"
+            t.update(
+                {
+                    "url": final_url,
+                    "title": title,
+                    "page_type": "search_results",
+                    "search_results": results,
+                    "paragraphs": [],
+                    "scroll_offset": 0,
+                    "extracted": False,
+                }
+            )
+            return ActionResult(True, action, f"Pesquisou '{topic}' na Wikipedia ({len(results)} resultados)")
+
+        if action.startswith("click_link_") or action == "click_wikipedia":
+            results = t["search_results"]
+            if not results:
+                return ActionResult(False, action, "Nenhum resultado disponível para clicar", completes_substep=False)
+            idx = 0
+            if action.startswith("click_link_"):
+                try:
+                    idx = max(0, int(action.split("_")[-1]) - 1)
+                except ValueError:
+                    idx = 0
+            if idx >= len(results):
+                idx = 0
+            chosen_res = results[idx]
+            resp = self._client.get(chosen_res["href"])
+            resp.raise_for_status()
+            title, paragraphs = self._parse_article_paragraphs(resp.text)
+            t.update(
+                {
+                    "url": str(resp.url),
+                    "title": title or chosen_res["title"],
+                    "page_type": "article",
+                    "paragraphs": paragraphs,
+                    "scroll_offset": 0,
+                    "extracted": False,
+                }
+            )
+            return ActionResult(True, action, f"Abriu '{t['title']}' ({t['url']}) — {len(paragraphs)} parágrafos")
+
+        if action == "scroll_page":
+            if t["page_type"] != "article" or not t["paragraphs"]:
+                return ActionResult(False, action, "Página atual não é um artigo rolável", completes_substep=False)
+            total = len(t["paragraphs"])
+            if t["scroll_offset"] + self.paragraphs_per_view < total:
+                t["scroll_offset"] += self.paragraphs_per_view
+                _, start, end_idx, _ = self._viewport_slice(t)
+                return ActionResult(
+                    True,
+                    action,
+                    f"Rolou para parágrafos {start}-{end_idx} de {total}",
+                    completes_substep=False,
+                )
+            return ActionResult(True, action, "Já no final do artigo", completes_substep=False)
+
+        if action == "extract_and_save":
+            if t["page_type"] != "article" or not t["paragraphs"]:
+                return ActionResult(False, action, "Nenhum artigo carregado para extrair", completes_substep=False)
+            topic = t["topic"] or text or t["title"]
+            viewport, start, end_idx, _ = self._viewport_slice(t)
+            content = f"[{t['title']} | {t['url']}]\n" + "\n\n".join(viewport)
+            self.saved_notes[topic] = content
+            t["extracted"] = True
+            return ActionResult(
+                True,
+                action,
+                f"Texto real extraído de '{t['title']}' (P{start}-P{end_idx})",
+                extracted_text=content,
+                completes_substep=True,
+            )
+
+        if action == "open_new_tab":
+            self.tabs.append(self._new_blank_tab())
+            self.active_idx = len(self.tabs) - 1
+            return ActionResult(True, action, f"Abriu nova aba (#{self.active_idx + 1})", completes_substep=True)
+
+        return ActionResult(False, action, f"Ação desconhecida: {action}", completes_substep=False)
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()

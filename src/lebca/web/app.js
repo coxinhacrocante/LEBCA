@@ -406,6 +406,15 @@
       });
       await loadPlans(created.objective_id);
     });
+    document.getElementById("createLivePlanBtn").addEventListener("click", async () => {
+      const created = await api("/api/plans", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ preset: "live_wikipedia" }),
+      });
+      document.getElementById("planAdapterSelect").value = "live_http";
+      await loadPlans(created.objective_id);
+    });
     document.getElementById("toggleJsonPlanBtn").addEventListener("click", () => {
       document.getElementById("jsonPlanDrawer").classList.toggle("hidden");
     });
@@ -525,11 +534,12 @@
       await loadPlans(created.objective_id);
     }
     const engine = document.getElementById("planEngineSelect").value;
+    const adapter = document.getElementById("planAdapterSelect").value;
     const mem = parseInt(document.getElementById("planMemWindow").value, 10) || 30;
     const { job_id } = await api(`/api/plans/${state.currentObjectiveId}/run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ engine, adapter: "simulated", memory_window: mem }),
+      body: JSON.stringify({ engine, adapter, memory_window: mem }),
     });
     const es = new EventSource(`/api/plans/events/${job_id}`);
     es.onmessage = async (ev) => {

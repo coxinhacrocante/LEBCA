@@ -28,10 +28,10 @@ from .downloader import delete_candidate_cache, download_candidate, list_cached_
 from .hardware import HardwareProfile, detect_hardware, simulate_hardware
 from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_plan_with_llm
 from .mcp_server import LEBCAMCPServer, MCP_TOOLS, generate_mcp_client_configs
-from .perception import PlaywrightBrowserAdapter, SimulatedBrowserAdapter
-from .plan_store import PlanStore, build_nutrients_demo_plan
+from .perception import LiveHTTPBrowserAdapter, PlaywrightBrowserAdapter, SimulatedBrowserAdapter
+from .plan_store import PlanStore, build_live_wikipedia_mission_plan, build_nutrients_demo_plan
 from .selector import apply_selection_and_cleanup
-from .system1 import DeterministicSimEngine, load_active_text_engine, load_active_vision_engine
+from .system1 import DeterministicSimEngine, load_active_vision_engine, load_text_engine
 from .vision_adapter import DesktopVisionAdapter
 
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -64,7 +64,8 @@ class PlanCreateRequest(BaseModel):
 
 class PlanRunRequest(BaseModel):
     engine: str = "simulated"  # "simulated" | "laya_onnx"
-    adapter: str = "simulated"  # "simulated" | "playwright"
+    adapter: str = "simulated"  # "simulated" | "live_http" | "playwright"
+    candidate_id: str | None = None
     memory_window: int = Field(default=30, ge=5, le=100)
     max_iterations: int = Field(default=40, ge=1, le=200)
 
@@ -442,6 +443,8 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
     def api_plans_create(body: PlanCreateRequest) -> dict[str, Any]:
         if body.preset == "nutrients" or (body.plan is None and body.preset is None):
             plan_dict = build_nutrients_demo_plan()
+        elif body.preset == "live_wikipedia":
+            plan_dict = build_live_wikipedia_mission_plan()
         elif body.plan is not None:
             plan_dict = body.plan
         else:
@@ -489,9 +492,14 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
         plan_jobs[job_id] = job_state
 
         def _worker() -> None:
-            adapter = PlaywrightBrowserAdapter() if body.adapter == "playwright" else SimulatedBrowserAdapter()
+            if body.adapter == "live_http":
+                adapter = LiveHTTPBrowserAdapter()
+            elif body.adapter == "playwright":
+                adapter = PlaywrightBrowserAdapter()
+            else:
+                adapter = SimulatedBrowserAdapter()
             try:
-                engine = load_active_text_engine(root) if body.engine == "laya_onnx" else DeterministicSimEngine()
+                engine = load_text_engine(root, candidate_id=body.candidate_id) if body.engine == "laya_onnx" else DeterministicSimEngine()
                 runner = AgentRunner(
                     store=plan_store,
                     engine=engine,

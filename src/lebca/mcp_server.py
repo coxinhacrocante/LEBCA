@@ -10,9 +10,9 @@ from typing import Any
 from .agent_loop import AgentRunner
 from .hardware import detect_hardware
 from .llm_protocol import LEBCA_SYSTEM2_PROMPT, generate_offline_plan
-from .perception import SimulatedBrowserAdapter
+from .perception import LiveHTTPBrowserAdapter, SimulatedBrowserAdapter
 from .plan_store import PlanStore
-from .system1 import DeterministicSimEngine
+from .system1 import DeterministicSimEngine, load_text_engine
 from .vision_adapter import DesktopVisionAdapter
 
 MCP_TOOLS: list[dict[str, Any]] = [
@@ -45,6 +45,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "objective_id": {"type": "string"},
                 "memory_window": {"type": "integer", "default": 30},
+                "engine": {"type": "string", "enum": ["simulated", "laya_onnx"], "default": "simulated"},
+                "adapter": {"type": "string", "enum": ["simulated", "live_http"], "default": "simulated"},
             },
             "required": ["objective_id"],
         },
@@ -57,6 +59,8 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "objective_id": {"type": "string"},
                 "memory_window": {"type": "integer", "default": 30},
+                "engine": {"type": "string", "enum": ["simulated", "laya_onnx"], "default": "simulated"},
+                "adapter": {"type": "string", "enum": ["simulated", "live_http"], "default": "simulated"},
             },
             "required": ["objective_id"],
         },
@@ -151,8 +155,15 @@ class LEBCAMCPServer:
         if name == "lebca_run_plan":
             obj_id = str(args["objective_id"])
             win = int(args.get("memory_window", 30))
-            runner = AgentRunner(self.store, DeterministicSimEngine(), SimulatedBrowserAdapter(), memory_window=win)
-            return runner.run(obj_id)
+            eng_name = str(args.get("engine", "simulated"))
+            adp_name = str(args.get("adapter", "simulated"))
+            eng = load_text_engine(self.root) if eng_name == "laya_onnx" else DeterministicSimEngine()
+            adp = LiveHTTPBrowserAdapter() if adp_name == "live_http" else SimulatedBrowserAdapter()
+            try:
+                runner = AgentRunner(self.store, eng, adp, memory_window=win)
+                return runner.run(obj_id)
+            finally:
+                adp.close()
 
         if name == "lebca_decide_once":
             out = DeterministicSimEngine().decide_choice(

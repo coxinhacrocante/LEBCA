@@ -91,24 +91,37 @@ class AgentRunner:
             obs = self.adapter.observe()
             mem_text = self._format_sliding_memory(snap["recent_decisions"])
 
-            state_text = (
-                f"objective='{cursor['objective_title']}' "
-                f"step='{cursor['step_title']}' topic='{cursor['topic']}' "
-                f"micro='{cursor['micro_name']}' substep_index={cursor['substep_index']} "
-                f"substep_label='{cursor['substep_label']}' | "
-                f"DOM: {obs.to_compact_text()} | "
-                f"RECENT_MEMORY({len(snap['recent_decisions'])}): {mem_text}"
-            )
-            instructions = (
-                f"Choose the single best next browser action to complete substep "
-                f"'{cursor['substep_label']}' for topic '{cursor['topic']}'."
-            )
+            has_prompt_builder = hasattr(self.adapter, "build_decision_prompt")
+            if has_prompt_builder:
+                state_text, instructions, criteria = self.adapter.build_decision_prompt(cursor, obs, mem_text)
+            else:
+                state_text = (
+                    f"objective='{cursor['objective_title']}' "
+                    f"step='{cursor['step_title']}' topic='{cursor['topic']}' "
+                    f"micro='{cursor['micro_name']}' substep_index={cursor['substep_index']} "
+                    f"substep_label='{cursor['substep_label']}' | "
+                    f"DOM: {obs.to_compact_text()} | "
+                    f"RECENT_MEMORY({len(snap['recent_decisions'])}): {mem_text}"
+                )
+                instructions = (
+                    f"Choose the single best next browser action to complete substep "
+                    f"'{cursor['substep_label']}' for topic '{cursor['topic']}'."
+                )
+                criteria = ACTION_CRITERIA
 
-            decision = self.engine.decide_choice(state_text, instructions, ACTION_CRITERIA)
+            decision = self.engine.decide_choice(state_text, instructions, criteria)
             same_streak = (same_streak + 1) if decision.chosen == last_action else 1
             last_action = decision.chosen
 
-            if decision.should_escalate or decision.confidence < self.confidence_threshold or same_streak >= self.stall_limit:
+            productive_scroll = (
+                has_prompt_builder
+                and decision.chosen == "scroll_page"
+                and not obs.scrolled_to_bottom
+                and same_streak <= 6
+            )
+            stalled = (not productive_scroll) and (same_streak >= self.stall_limit)
+
+            if decision.should_escalate or decision.confidence < self.confidence_threshold or stalled:
                 reason = (
                     f"Escalonado para System 2: conf={decision.confidence:.2f}, "
                     f"escalate_prob={decision.escalate_prob:.2f}, streak={same_streak}"
@@ -132,15 +145,26 @@ class AgentRunner:
                 return {"status": "escalated", "reason": reason, "iterations": iterations_run, "snapshot": snap}
 
             res = self.adapter.execute(decision.chosen, text=cursor["topic"])
-            noul_state = f"action={decision.chosen} action_ok={str(res.ok).lower()} summary='{res.summary}'"
-            noul = self.engine.decide_noul(noul_state, f"Did '{cursor['substep_label']}' succeed?")
+            if has_prompt_builder:
+                should_check = res.ok and res.completes_substep
+            else:
+                noul_state = f"action={decision.chosen} action_ok={str(res.ok).lower()} summary='{res.summary}'"
+                noul = self.engine.decide_noul(noul_state, f"Did '{cursor['substep_label']}' succeed?")
+                should_check = res.ok and res.completes_substep and (
+                    noul.chosen == "true" or decision.engine_name.startswith("laya_onnx")
+                )
 
-            if res.ok and (noul.chosen == "true" or decision.engine_name.startswith("laya_onnx")):
+            if should_check:
                 self.store.mark_substep_checked(
                     cursor["link_id"],
                     cursor["substep_index"],
                     collected_text=res.extracted_text,
                 )
+                for extra_i in range(1, res.extra_substeps_to_check + 1):
+                    self.store.mark_substep_checked(
+                        cursor["link_id"],
+                        cursor["substep_index"] + extra_i,
+                    )
 
             self.store.record_decision(
                 objective_id,
