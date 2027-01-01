@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import glob
 import json
+import os
 import re
 import socket
+import subprocess
 import threading
 import time
 import uuid
@@ -112,6 +115,58 @@ def _load_results_from_json(results_file: Path) -> tuple[dict[str, Any], list[Be
     return raw.get("hardware", {}), results
 
 
+def _read_cpu_temp_c() -> float | None:
+    try:
+        if hasattr(psutil, "sensors_temperatures"):
+            temps = psutil.sensors_temperatures() or {}
+            for key in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "dell_smm", "acpitz"):
+                entries = temps.get(key)
+                if entries:
+                    vals = [float(e.current) for e in entries if e.current is not None and 0.0 < float(e.current) < 130.0]
+                    if vals:
+                        return round(max(vals), 1)
+            for entries in temps.values():
+                vals = [float(e.current) for e in entries if e.current is not None and 0.0 < float(e.current) < 130.0]
+                if vals:
+                    return round(max(vals), 1)
+    except Exception:
+        pass
+    for path in sorted(glob.glob("/sys/class/thermal/thermal_zone*/temp")):
+        try:
+            raw = int(Path(path).read_text(encoding="utf-8").strip())
+            deg = raw / 1000.0 if raw > 200 else float(raw)
+            if 0.0 < deg < 130.0:
+                return round(deg, 1)
+        except Exception:
+            continue
+    return None
+
+
+def _read_vram_metrics(hw: HardwareProfile) -> tuple[float | None, float]:
+    total_mb = round(float(hw.best_gpu_vram_mb or 0.0), 1)
+    if total_mb <= 0.0 or hw.best_gpu_backend == "none":
+        return None, total_mb
+    if hw.best_gpu_backend == "cuda":
+        try:
+            out = subprocess.check_output(
+                ["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+                text=True,
+                timeout=1.5,
+            )
+            first = out.strip().splitlines()[0].strip()
+            return round(float(first), 1), total_mb
+        except Exception:
+            return None, total_mb
+    if os.name != "nt":
+        for p in sorted(glob.glob("/sys/class/drm/card*/device/mem_info_vram_used")):
+            try:
+                used_bytes = int(Path(p).read_text(encoding="utf-8").strip())
+                return round(used_bytes / (1024 * 1024), 1), total_mb
+            except Exception:
+                continue
+    return None, total_mb
+
+
 def create_app(workspace_root: Path | str = ".") -> FastAPI:
     """Create the FastAPI application wired to workspace_root."""
     root = Path(workspace_root).resolve()
@@ -129,6 +184,7 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
     jobs: dict[str, _BenchmarkJob] = {}
     cached_hw_lock = threading.Lock()
     cached_hw: dict[str, HardwareProfile] = {}
+    psutil.cpu_percent(interval=None)
 
     def _get_host_hw() -> HardwareProfile:
         with cached_hw_lock:
@@ -157,12 +213,17 @@ def create_app(workspace_root: Path | str = ".") -> FastAPI:
         disk = psutil.disk_usage(str(root))
         cached = list_cached_candidates(cache_dir)
         active_job = next((j for j in jobs.values() if j.status == "running"), None)
+        hw = _get_host_hw()
+        vram_used_mb, vram_total_mb = _read_vram_metrics(hw)
         return {
             "hostname": socket.gethostname(),
             "ram_total_mb": round(mem.total / (1024 * 1024), 1),
             "ram_used_mb": round((mem.total - mem.available) / (1024 * 1024), 1),
             "ram_percent": mem.percent,
-            "cpu_percent": psutil.cpu_percent(interval=None),
+            "cpu_percent": round(float(psutil.cpu_percent(interval=None)), 1),
+            "vram_used_mb": vram_used_mb,
+            "vram_total_mb": vram_total_mb,
+            "cpu_temp_c": _read_cpu_temp_c(),
             "disk_free_gb": round(disk.free / (1024 * 1024 * 1024), 2),
             "cache_count": len(cached),
             "cache_total_mb": round(sum(e["size_mb"] for e in cached), 2),

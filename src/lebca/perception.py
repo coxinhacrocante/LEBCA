@@ -663,6 +663,7 @@ def detect_browser_capabilities() -> dict[str, Any]:
                 "available": bool(ff_bin),
                 "browsers": ["firefox"],
                 "supports_headless_toggle": True,
+                "download_url": "https://www.mozilla.org/firefox/all/",
             },
             "http_dom": {
                 "label": "HTTP + DOM (Leve, sem browser)",
@@ -670,12 +671,14 @@ def detect_browser_capabilities() -> dict[str, Any]:
                 "browsers": [],
                 "supports_headless_toggle": False,
                 "fixed_headless": True,
+                "download_url": "https://www.python-httpx.org/",
             },
             "playwright": {
                 "label": "Playwright",
                 "available": pw_ok,
                 "browsers": ["firefox", "chromium", "webkit"],
                 "supports_headless_toggle": True,
+                "download_url": "https://playwright.dev/python/docs/intro",
             },
             "simulated": {
                 "label": "Simulador Offline (~1 ms)",
@@ -686,9 +689,24 @@ def detect_browser_capabilities() -> dict[str, Any]:
             },
         },
         "browsers": {
-            "firefox": {"label": "Firefox (ESR)", "available": bool(ff_bin), "binary": ff_bin},
-            "chromium": {"label": "Chromium / Chrome", "available": bool(ch_bin), "binary": ch_bin},
-            "webkit": {"label": "WebKit (Playwright)", "available": pw_ok, "binary": None},
+            "firefox": {
+                "label": "Firefox (ESR)",
+                "available": bool(ff_bin),
+                "binary": ff_bin,
+                "download_url": "https://www.mozilla.org/firefox/all/",
+            },
+            "chromium": {
+                "label": "Chromium / Chrome",
+                "available": bool(ch_bin),
+                "binary": ch_bin,
+                "download_url": "https://www.chromium.org/getting-involved/download-chromium/",
+            },
+            "webkit": {
+                "label": "WebKit (Playwright)",
+                "available": pw_ok,
+                "binary": None,
+                "download_url": "https://playwright.dev/python/docs/browsers",
+            },
         },
         "defaults": {
             "nav_tech": "marionette" if ff_bin else "http_dom",

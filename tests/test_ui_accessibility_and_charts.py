@@ -129,10 +129,44 @@ def test_ui_labels_debug_hiding_and_vendor_chartjs(tmp_path: Path) -> None:
     client = TestClient(create_app(ws))
 
     html_txt = client.get("/").text
-    for expected in ("Fluxo em grafos ao vivo", "benchLogScaleToggle", "ollama", "lmstudio", "Headless"):
+    for expected in (
+        "Fluxo em grafos ao vivo",
+        "benchLogScaleToggle",
+        "ollama",
+        "lmstudio",
+        "Headless",
+        "Gerador de plano hierárquico",
+        "visionFeedModeSlider",
+        "visionPauseBtn",
+        "pillCpu",
+        "pillVram",
+        "pillTemp",
+        "llmProviderLink",
+        "planNavTechLink",
+        "planBrowserLink",
+    ):
         assert expected in html_txt
-    for removed in ("planEngineSelect", "Offline Inteligente", "Exibição (Headless)", "Visível na Tela", "planHeadlessLabel"):
+    for removed in (
+        "planEngineSelect",
+        "Offline Inteligente",
+        "Exibição (Headless)",
+        "Visível na Tela",
+        "planHeadlessLabel",
+        "APIs de LLM na nuvem",
+        "Gerador System 2 (Linguagem Natural",
+    ):
         assert removed not in html_txt
+
+    st = client.get("/api/status").json()
+    for k in ("cpu_percent", "ram_used_mb", "ram_total_mb", "vram_total_mb", "vram_used_mb", "cpu_temp_c"):
+        assert k in st
+    assert st["cpu_temp_c"] is None or isinstance(st["cpu_temp_c"], (int, float))
+
+    caps = client.get("/api/browser/capabilities").json()
+    for tech in ("marionette", "playwright"):
+        assert caps["technologies"][tech]["download_url"].startswith("https://")
+    for br in ("firefox", "chromium", "webkit"):
+        assert caps["browsers"][br]["download_url"].startswith("https://")
 
     vendor_res = client.get("/static/vendor/chart.umd.min.js")
     assert vendor_res.status_code == 200

@@ -13,6 +13,8 @@
     currentSnapshot: null,
     browserCaps: null,
     debugMode: false,
+    visionFeedMode: 1,
+    visionPaused: false,
     liveState: { phase: "idle", activeCursor: null, lastTick: null, selectedStepId: null },
   };
 
@@ -36,7 +38,8 @@
     if (tabName === "benchmark" && !state.currentReportData) loadReports();
     if (tabName === "agent") {
       renderCurrentWorkspace();
-      loadVisionSnapshot();
+      syncVisionControls();
+      if (state.visionFeedMode >= 1 && !state.visionPaused) loadVisionSnapshot();
       loadBrowserCapabilities();
     }
     if (tabName === "mcp") loadMcpTab();
@@ -59,7 +62,15 @@
       const vName = state.activeModels.vision_model ? state.activeModels.vision_model.candidate_id.split("__")[0] : "Nenhum";
       document.getElementById("pillTextModel").textContent = tName;
       document.getElementById("pillVisionModel").textContent = vName;
+      document.getElementById("pillCpu").textContent = `${Number(s.cpu_percent || 0).toFixed(0)}%`;
       document.getElementById("pillRam").textContent = `${(s.ram_used_mb / 1024).toFixed(1)}/${(s.ram_total_mb / 1024).toFixed(1)} GB`;
+      const vramTxt = s.vram_total_mb > 0
+        ? (s.vram_used_mb != null
+            ? `${(s.vram_used_mb / 1024).toFixed(1)}/${(s.vram_total_mb / 1024).toFixed(1)} GB`
+            : `${(s.vram_total_mb / 1024).toFixed(1)} GB`)
+        : "N/A";
+      document.getElementById("pillVram").textContent = vramTxt;
+      document.getElementById("pillTemp").textContent = s.cpu_temp_c != null ? `${Number(s.cpu_temp_c).toFixed(0)}°C` : "N/A";
     } catch {}
   }
 
@@ -86,6 +97,13 @@
     renderCandidates();
   }
 
+  const RUNTIME_URLS = {
+    onnxruntime: "https://onnxruntime.ai/getting-started",
+    torch: "https://pytorch.org/get-started/locally/",
+    llama_cpp: "https://github.com/abetlen/llama-cpp-python#installation",
+    mlx: "https://ml-explore.github.io/mlx/build/html/install.html",
+  };
+
   function renderHardware(hw, simulated) {
     const isa = [
       hw.has_sse4_1 && "SSE4.1",
@@ -95,15 +113,19 @@
       hw.has_native_fp16 && "F16C",
     ].filter(Boolean).join(", ") || "Básica (até SSSE3)";
     const gpuStr = hw.gpus?.length ? hw.gpus.map((g) => `${g.name} (${g.vram_mb} MB)`).join(", ") : "Sem GPU computável";
-    const rtStr = Object.entries(hw.runtimes || {})
-      .map(([k, v]) => `${k}: ${v.usable ? "OK" : "—"}`)
-      .join(" • ");
+    const rtLinks = Object.entries(hw.runtimes || {})
+      .map(([k, v]) => {
+        const url = RUNTIME_URLS[k] || "https://pypi.org/";
+        const st = v.usable ? "OK" : "Baixar";
+        return `<a class="runtime-chip-link" href="${url}" target="_blank" rel="noopener noreferrer" title="Abrir página de download/instalação de ${k}">${k}: ${st} ↗</a>`;
+      })
+      .join("");
 
     document.getElementById("hwSummaryGrid").innerHTML = `
       <div class="hw-stat"><div class="label">CPU ${simulated ? "(Simulado)" : ""}</div><div class="val">${hw.cpu_model}</div><div class="sub">${hw.cpu_cores_physical}C/${hw.cpu_threads_logical}T • ISA: ${isa}</div></div>
       <div class="hw-stat"><div class="label">Memória RAM &amp; Disco</div><div class="val">${(hw.ram_total_mb / 1024).toFixed(2)} GB RAM</div><div class="sub">${(hw.ram_available_mb / 1024).toFixed(2)} GB livre • Disco ${(hw.disk_free_mb / 1024).toFixed(1)} GB</div></div>
       <div class="hw-stat"><div class="label">GPU / Aceleração</div><div class="val">${hw.best_gpu_backend.toUpperCase()} (${hw.best_gpu_vram_mb} MB)</div><div class="sub">${gpuStr}</div></div>
-      <div class="hw-stat"><div class="label">Runtimes Locais</div><div class="val">ONNX / Torch</div><div class="sub">${rtStr || "Sondagem desativada"}</div></div>
+      <div class="hw-stat"><div class="label">Runtimes Locais</div><div class="val">ONNX / Torch / GGUF</div><div class="runtime-links">${rtLinks || '<span class="sub">Sondagem desativada</span>'}</div></div>
     `;
   }
 
@@ -132,7 +154,7 @@
       return `
         <tr>
           <td><input type="checkbox" class="cand-chk" data-id="${c.candidate_id}" ${checked}></td>
-          <td><strong>${c.model_name}</strong><div class="small muted mono">${c.candidate_id}</div></td>
+          <td><strong>${c.model_name}</strong> <a class="runtime-chip-link" href="https://huggingface.co/${c.quant_repo}" target="_blank" rel="noopener noreferrer" title="Abrir repositório no Hugging Face">HF ↗</a><div class="small muted mono">${c.candidate_id}</div></td>
           <td>${modBadge}</td>
           <td class="mono">${c.device.toUpperCase()}</td>
           <td><span class="badge badge-bits">${c.precision_bits}-bit</span> <span class="small">${c.precision} / ${c.format.toUpperCase()}</span></td>
@@ -460,7 +482,8 @@
         await setCurrentPlan(state.currentObjectiveId);
       }
     });
-    document.getElementById("planNavTechSelect").addEventListener("change", syncNavControls);
+    document.getElementById("planNavTechSelect").addEventListener("change", () => { syncNavControls(); syncDownloadLinks(); });
+    document.getElementById("planBrowserSelect").addEventListener("change", syncDownloadLinks);
     document.getElementById("planHeadlessToggle").addEventListener("change", syncNavControls);
     document.getElementById("runPlanBtn").addEventListener("click", runCurrentPlan);
     document.getElementById("stopPlanBtn").addEventListener("click", async () => {
@@ -475,6 +498,7 @@
       if (e.target.value === "ollama") urlInput.placeholder = "http://127.0.0.1:11434/v1";
       else if (e.target.value === "lmstudio") urlInput.placeholder = "http://127.0.0.1:1234/v1";
       else urlInput.placeholder = "URL customizada (opcional)";
+      syncDownloadLinks();
     });
     document.getElementById("generateLlmPlanBtn").addEventListener("click", async () => {
       const prompt = document.getElementById("llmPromptInput").value.trim();
@@ -496,6 +520,23 @@
     });
     document.getElementById("refreshVisionBtn").addEventListener("click", loadVisionSnapshot);
     document.getElementById("decideVisionBtn").addEventListener("click", decideVision);
+    document.getElementById("visionFeedModeSlider").addEventListener("input", (e) => {
+      state.visionFeedMode = parseInt(e.target.value, 10);
+      syncVisionControls();
+      if (state.visionFeedMode === 2 && !state.visionPaused) loadVisionSnapshot();
+    });
+    document.querySelectorAll(".vision-slider-labels span[data-vmode]").forEach((lbl) => {
+      lbl.addEventListener("click", () => {
+        state.visionFeedMode = parseInt(lbl.dataset.vmode, 10);
+        document.getElementById("visionFeedModeSlider").value = String(state.visionFeedMode);
+        syncVisionControls();
+        if (state.visionFeedMode === 2 && !state.visionPaused) loadVisionSnapshot();
+      });
+    });
+    document.getElementById("visionPauseBtn").addEventListener("click", () => {
+      state.visionPaused = !state.visionPaused;
+      syncVisionControls();
+    });
     document.getElementById("runMcpToolBtn").addEventListener("click", runMcpToolTest);
 
     window.addEventListener("resize", () => {
@@ -619,6 +660,66 @@
     URL.revokeObjectURL(url);
   }
 
+  const LLM_PROVIDER_URLS = {
+    openai: "https://platform.openai.com/api-keys",
+    anthropic: "https://console.anthropic.com/settings/keys",
+    gemini: "https://aistudio.google.com/apikey",
+    ollama: "https://ollama.com/download",
+    lmstudio: "https://lmstudio.ai/download",
+  };
+
+  function syncDownloadLinks() {
+    const llmVal = document.getElementById("llmProviderSelect")?.value;
+    const llmLink = document.getElementById("llmProviderLink");
+    if (llmLink) {
+      const url = LLM_PROVIDER_URLS[llmVal];
+      llmLink.classList.toggle("hidden", !url);
+      if (url) llmLink.href = url;
+    }
+
+    const techVal = document.getElementById("planNavTechSelect")?.value;
+    const techLink = document.getElementById("planNavTechLink");
+    if (techLink) {
+      const fallbackTech = {
+        marionette: "https://www.mozilla.org/firefox/all/",
+        http_dom: "https://www.python-httpx.org/",
+        playwright: "https://playwright.dev/python/docs/intro",
+      };
+      const url = state.browserCaps?.technologies?.[techVal]?.download_url || fallbackTech[techVal];
+      techLink.classList.toggle("hidden", !url);
+      if (url) techLink.href = url;
+    }
+
+    const brVal = document.getElementById("planBrowserSelect")?.value;
+    const brLink = document.getElementById("planBrowserLink");
+    if (brLink) {
+      const fallbackBr = {
+        firefox: "https://www.mozilla.org/firefox/all/",
+        chromium: "https://www.chromium.org/getting-involved/download-chromium/",
+        webkit: "https://playwright.dev/python/docs/browsers",
+      };
+      const brDisabled = document.getElementById("planBrowserSelect")?.disabled;
+      const url = state.browserCaps?.browsers?.[brVal]?.download_url || fallbackBr[brVal];
+      brLink.classList.toggle("hidden", Boolean(brDisabled) || !url);
+      if (url) brLink.href = url;
+    }
+  }
+
+  function syncVisionControls() {
+    const wrap = document.getElementById("visionPreviewWrap");
+    const slider = document.getElementById("visionFeedModeSlider");
+    const pauseBtn = document.getElementById("visionPauseBtn");
+    if (!wrap || !slider || !pauseBtn) return;
+
+    slider.value = String(state.visionFeedMode);
+    wrap.classList.toggle("hidden", state.visionFeedMode === 0);
+    document.querySelectorAll(".vision-slider-labels span[data-vmode]").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.vmode) === state.visionFeedMode);
+    });
+    pauseBtn.textContent = state.visionPaused ? "Retomar" : "Pausar";
+    pauseBtn.classList.toggle("btn-paused", state.visionPaused);
+  }
+
   function syncDebugControls() {
     const simWrap = document.getElementById("debugSimEngineWrap");
     const simChk = document.getElementById("debugSimEngineToggle");
@@ -657,6 +758,7 @@
       });
     }
     syncNavControls();
+    syncDownloadLinks();
   }
 
   async function loadBrowserCapabilities() {
@@ -687,6 +789,7 @@
       if (caps.defaults?.browser) brSel.value = caps.defaults.browser;
       document.getElementById("planHeadlessToggle").checked = Boolean(caps.defaults?.headless);
       syncNavControls();
+      syncDownloadLinks();
     } catch {}
   }
 
@@ -770,6 +873,9 @@
           selectedStepId: nextCur?.step_id || state.liveState.selectedStepId,
         };
         renderCurrentWorkspace(msg.dom || null);
+        if (state.visionFeedMode === 2 && !state.visionPaused) {
+          loadVisionSnapshot();
+        }
       } else if (msg.type === "complete" || msg.type === "escalated" || msg.type === "stopped" || msg.type === "error") {
         es.close();
         state.liveState = {
@@ -844,6 +950,7 @@
     await loadReports();
     await loadBrowserCapabilities();
     syncDebugControls();
+    syncVisionControls();
     renderCurrentWorkspace();
     setInterval(refreshStatus, 10000);
   }

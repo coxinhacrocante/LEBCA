@@ -100,8 +100,17 @@
           <span class="pill-label">Visão:</span>
           <strong id="pillVisionModel">—</strong>
           <span class="pill-sep">•</span>
+          <span class="pill-label">CPU:</span>
+          <span class="mono" id="pillCpu">—</span>
+          <span class="pill-sep">•</span>
           <span class="pill-label">RAM:</span>
           <span class="mono" id="pillRam">—</span>
+          <span class="pill-sep">•</span>
+          <span class="pill-label">VRAM:</span>
+          <span class="mono" id="pillVram">—</span>
+          <span class="pill-sep">•</span>
+          <span class="pill-label">Temp:</span>
+          <span class="mono" id="pillTemp">—</span>
         </div>
       </header>
 
@@ -359,21 +368,23 @@
 
           <div class="card">
             <div class="card-head">
-              <h3>Gerador System 2 (Linguagem Natural → Plano 3 Níveis)</h3>
-              <span class="muted small">APIs de LLM na nuvem (OpenAI, Claude, Gemini) ou locais (Ollama, LM Studio)</span>
+              <h3>Gerador de plano hierárquico</h3>
             </div>
             <div class="bench-config">
               <label style="flex:1;min-width:220px">Tarefa
                 <input type="text" id="llmPromptInput" placeholder="Ex: Pesquise sobre Python, Rust e Go em várias abas">
               </label>
               <label>Provider LLM
-                <select id="llmProviderSelect">
-                  <option value="openai">OpenAI (Nuvem)</option>
-                  <option value="anthropic">Anthropic Claude (Nuvem)</option>
-                  <option value="gemini">Google Gemini (Nuvem)</option>
-                  <option value="ollama">Ollama (LLM Local)</option>
-                  <option value="lmstudio">LM Studio (LLM Local)</option>
-                </select>
+                <div class="inline-select-row">
+                  <select id="llmProviderSelect">
+                    <option value="openai">OpenAI (Nuvem)</option>
+                    <option value="anthropic">Anthropic Claude (Nuvem)</option>
+                    <option value="gemini">Google Gemini (Nuvem)</option>
+                    <option value="ollama">Ollama (LLM Local)</option>
+                    <option value="lmstudio">LM Studio (LLM Local)</option>
+                  </select>
+                  <a id="llmProviderLink" class="ext-dl-btn" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" title="Baixar / obter chave de API">↗</a>
+                </div>
               </label>
               <label>Modelo (opcional)
                 <input type="text" id="llmModelInput" placeholder="Ex: gpt-4o-mini / llama3.2" style="width:165px">
@@ -390,18 +401,24 @@
 
           <div class="card bench-config">
             <label>Tecnologia de Navegação
-              <select id="planNavTechSelect">
-                <option value="marionette">Marionette Nativo</option>
-                <option value="http_dom">HTTP + DOM (Leve)</option>
-                <option value="playwright">Playwright</option>
-              </select>
+              <div class="inline-select-row">
+                <select id="planNavTechSelect">
+                  <option value="marionette">Marionette Nativo</option>
+                  <option value="http_dom">HTTP + DOM (Leve)</option>
+                  <option value="playwright">Playwright</option>
+                </select>
+                <a id="planNavTechLink" class="ext-dl-btn" href="https://www.mozilla.org/firefox/all/" target="_blank" rel="noopener noreferrer" title="Onde baixar / instalar">↗</a>
+              </div>
             </label>
             <label>Navegador
-              <select id="planBrowserSelect">
-                <option value="firefox">Firefox</option>
-                <option value="chromium">Chromium / Chrome</option>
-                <option value="webkit">WebKit</option>
-              </select>
+              <div class="inline-select-row">
+                <select id="planBrowserSelect">
+                  <option value="firefox">Firefox</option>
+                  <option value="chromium">Chromium / Chrome</option>
+                  <option value="webkit">WebKit</option>
+                </select>
+                <a id="planBrowserLink" class="ext-dl-btn" href="https://www.mozilla.org/firefox/all/" target="_blank" rel="noopener noreferrer" title="Onde baixar navegador">↗</a>
+              </div>
             </label>
             <label>Headless
               <div class="toggle-wrap">
@@ -492,8 +509,21 @@
                     <button class="btn btn-primary" id="decideVisionBtn">Decidir Visão</button>
                   </div>
                 </div>
-                <img id="visionSomImg" alt="Set-of-Mark Preview" style="width:100%;border-radius:8px;border:1px solid var(--border);margin-bottom:8px" />
-                <div id="visionDecisionMeta" class="small mono muted">Clique em Capturar ou Decidir Visão.</div>
+                <div class="vision-mode-bar">
+                  <div class="vision-slider-col">
+                    <input type="range" id="visionFeedModeSlider" min="0" max="2" step="1" value="1" aria-label="Modo de exibição da visão">
+                    <div class="vision-slider-labels">
+                      <span data-vmode="0">Oculto</span>
+                      <span data-vmode="1" class="active">Só visão do modelo</span>
+                      <span data-vmode="2">Cada atualização</span>
+                    </div>
+                  </div>
+                  <button class="btn btn-ghost" id="visionPauseBtn" title="Pausar atualizações visuais">Pausar</button>
+                </div>
+                <div id="visionPreviewWrap">
+                  <img id="visionSomImg" alt="Set-of-Mark Preview" style="width:100%;border-radius:8px;border:1px solid var(--border);margin-bottom:8px" />
+                  <div id="visionDecisionMeta" class="small mono muted">Clique em Capturar ou Decidir Visão.</div>
+                </div>
               </div>
             </div>
           </div>
@@ -510,11 +540,17 @@
 
           <div class="active-pair-grid">
             <div class="card">
-              <div class="card-head"><h3>Configuração Claude Desktop / Code (stdio)</h3></div>
+              <div class="card-head">
+                <h3>Configuração Claude Desktop / Code (stdio)</h3>
+                <a class="ext-dl-btn" href="https://claude.ai/download" target="_blank" rel="noopener noreferrer" title="Baixar Claude Desktop">↗ Baixar</a>
+              </div>
               <pre id="mcpClaudeConfig" class="json-area mono"></pre>
             </div>
             <div class="card">
-              <div class="card-head"><h3>Configuração Gemini CLI &amp; HTTP Endpoint</h3></div>
+              <div class="card-head">
+                <h3>Configuração Gemini CLI &amp; HTTP Endpoint</h3>
+                <a class="ext-dl-btn" href="https://github.com/google-gemini/gemini-cli" target="_blank" rel="noopener noreferrer" title="Baixar Gemini CLI">↗ Baixar</a>
+              </div>
               <pre id="mcpGeminiConfig" class="json-area mono"></pre>
             </div>
           </div>
